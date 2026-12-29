@@ -1,17 +1,17 @@
-//! The Moult window. The page names items by ID; it can never pass a path to
-//! delete. Only items from the last scan can be cleaned (see moult-clean).
+//! The Moult window. Cleaning takes the IDs of items from the last scan. `remove`
+//! takes a path the user picked, and moult-clean's guard decides if it may go.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{atomic::Ordering, mpsc, Arc, Mutex},
     time::Duration,
 };
 
-use moult_clean::Outcome;
-use moult_scan::{Drive, Event, Item, Progress};
+use moult_clean::{Outcome, Status};
+use moult_scan::{Drive, DriveScan, Entry, Event, Item, Progress, Tree};
 use serde::{Deserialize, Serialize};
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -25,6 +25,9 @@ struct Settings {
 #[derive(Default)]
 struct App {
     scan: Mutex<Option<Arc<Progress>>>,
+    walk: Mutex<Option<Arc<DriveScan>>>,
+    /// The folders on each drive read so far, by name such as `C:`.
+    trees: Mutex<HashMap<String, Arc<Tree>>>,
     /// What the last scan found, by ID.
     found: Mutex<HashMap<String, Item>>,
     /// Set while cleaning.
@@ -100,18 +103,13 @@ fn scan(app: AppHandle, state: State<App>, channel: Channel<Message>) -> Result<
         old.cancel();
     }
     state.found.lock().unwrap().clear();
-    let (done, wait) = mpsc::channel::<()>();
-    let (files, updates) = (&progress.files, &channel);
-    std::thread::scope(|s| {
-        s.spawn(move || {
-            // Ends when `done` is dropped.
-            while wait.recv_timeout(Duration::from_millis(150)) == Err(mpsc::RecvTimeoutError::Timeout) {
-                let _ = updates.send(Message::Files {
-                    r#type: "files",
-                    data: files.load(Ordering::Relaxed),
-                });
-            }
-        });
+    let files = |n| {
+        drop(channel.send(Message::Files {
+            r#type: "files",
+            data: n,
+        }))
+    };
+    with_updates(&progress, Duration::from_millis(150), files, || {
         moult_scan::scan(&roots(&app), &progress, &|e| {
             if let Event::Item(i) = &e {
                 // A cancelled scan may still be ending while a new one runs.
@@ -120,8 +118,7 @@ fn scan(app: AppHandle, state: State<App>, channel: Channel<Message>) -> Result<
                 }
             }
             let _ = channel.send(Message::Found(e));
-        });
-        drop(done);
+        })
     });
     Ok(!progress.is_cancelled())
 }
@@ -160,6 +157,160 @@ fn cancel_scan(state: State<App>) {
     if let Some(p) = state.scan.lock().unwrap().as_ref() {
         p.cancel();
     }
+    if let Some(w) = state.walk.lock().unwrap().as_ref() {
+        w.progress.cancel();
+    }
+}
+
+#[derive(Serialize)]
+struct Walked {
+    files: u64,
+    bytes: u64,
+}
+
+/// Reads every folder on a drive. While it runs, what it has found so far can
+/// be browsed, and each message says there is more to see. Starting another
+/// cancels this one. Returns whether it finished.
+#[tauri::command(async)]
+fn scan_drive(state: State<App>, drive: String, channel: Channel<Walked>) -> Result<bool, String> {
+    if !moult_scan::drives().iter().any(|d| d.name == drive) {
+        return Err(format!("{drive} isn’t a drive on this PC."));
+    }
+    let scan = Arc::new(DriveScan::new(&drive));
+    if let Some(old) = state.walk.lock().unwrap().replace(scan.clone()) {
+        old.progress.cancel();
+    }
+    let show = |tree: Tree| {
+        let bytes = tree.bytes();
+        // A cancelled scan of the same drive must not replace a newer one.
+        if state
+            .walk
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|w| Arc::ptr_eq(w, &scan))
+        {
+            state.trees.lock().unwrap().insert(drive.clone(), Arc::new(tree));
+        }
+        bytes
+    };
+    let update = |files| {
+        let bytes = show(scan.snapshot());
+        let _ = channel.send(Walked { files, bytes });
+    };
+    match with_updates(&scan.progress, Duration::from_millis(500), update, || scan.run()) {
+        Some(tree) => {
+            show(tree);
+            Ok(true)
+        }
+        None if scan.progress.is_cancelled() => {
+            show(scan.snapshot());
+            Ok(false)
+        }
+        None => Err(format!("Couldn’t read {drive}.")),
+    }
+}
+
+/// Runs `work`, passing on the number of files read every so often.
+fn with_updates<T>(progress: &Progress, every: Duration, send: impl Fn(u64) + Send, work: impl FnOnce() -> T) -> T {
+    let (done, wait) = mpsc::channel::<()>();
+    std::thread::scope(|s| {
+        s.spawn(move || {
+            // Ends when `done` is dropped.
+            while wait.recv_timeout(every) == Err(mpsc::RecvTimeoutError::Timeout) {
+                send(progress.files.load(Ordering::Relaxed));
+            }
+        });
+        let out = work();
+        drop(done);
+        out
+    })
+}
+
+fn tree_of(state: &State<App>, path: &Path) -> Option<Arc<Tree>> {
+    let drive = path.to_str()?.get(..2)?.to_uppercase();
+    state.trees.lock().unwrap().get(&drive).cloned()
+}
+
+/// A folder and three levels inside it, without the small things.
+#[tauri::command(async)]
+fn folder_map(state: State<App>, path: PathBuf) -> Option<Entry> {
+    tree_of(&state, &path)?.map(&path)
+}
+
+/// Everything directly inside a folder, largest first.
+#[tauri::command(async)]
+fn folder_list(state: State<App>, path: PathBuf) -> Option<Entry> {
+    tree_of(&state, &path)?.list(&path, 200)
+}
+
+#[tauri::command(async)]
+fn biggest_files(state: State<App>, drive: String) -> Vec<Entry> {
+    tree_of(&state, Path::new(&drive)).map_or_else(Vec::new, |t| t.biggest().to_vec())
+}
+
+/// An error says why this can't be deleted.
+#[tauri::command(async)]
+fn can_remove(path: PathBuf) -> Result<(), String> {
+    moult_clean::guard::check(&path).map(drop)
+}
+
+/// Removes one file or folder the user picked and confirmed.
+#[tauri::command(async)]
+fn remove(window: tauri::WebviewWindow, state: State<App>, path: PathBuf, for_good: bool) -> Result<Outcome, String> {
+    if state.clean.lock().unwrap().is_some() {
+        return Err("Wait for cleaning to finish.".into());
+    }
+    let size = fs::symlink_metadata(&path)
+        .map(|m| if m.is_file() { m.len() } else { 0 })
+        .unwrap_or(0);
+    let done = if for_good {
+        moult_clean::purge(&path)?
+    } else {
+        let real = moult_clean::guard::check(&path)?;
+        let owner = window.hwnd().map_or(moult_clean::shell::NO_WINDOW, |h| h.0 as isize);
+        let moved = moult_clean::shell::recycle(&real, owner)?;
+        Outcome {
+            id: path.to_string_lossy().into_owned(),
+            status: if moved { Status::Cleaned } else { Status::Skipped },
+            freed: 0,
+            reason: (!moved).then(|| "You chose to keep it.".into()),
+        }
+    };
+    if done.status == Status::Cleaned {
+        state
+            .found
+            .lock()
+            .unwrap()
+            .retain(|_, i| !i.path.as_ref().is_some_and(|p| p.starts_with(&path)));
+        let mut trees = state.trees.lock().unwrap();
+        let drive = path.to_string_lossy().get(..2).unwrap_or_default().to_uppercase();
+        if let Some(t) = trees.get_mut(&drive) {
+            Arc::make_mut(t).forget(&path, size);
+        }
+    }
+    Ok(done)
+}
+
+/// Windows asks before it empties the bin. Returns whether it did.
+#[tauri::command(async)]
+fn empty_bin(window: tauri::WebviewWindow, drive: String) -> Result<bool, String> {
+    if !moult_scan::drives().iter().any(|d| d.name == drive) {
+        return Err(format!("{drive} isn’t a drive on this PC."));
+    }
+    moult_clean::shell::empty_bin(
+        &drive,
+        window.hwnd().map_or(moult_clean::shell::NO_WINDOW, |h| h.0 as isize),
+    )
+}
+
+/// Opens a folder in Explorer. Never a file, which could run it.
+#[tauri::command(async)]
+fn open_folder(path: PathBuf) -> Result<(), String> {
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("That folder is no longer there.".into());
+    }
+    tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Shows a file or folder in Explorer, without opening it.
@@ -187,8 +338,16 @@ fn main() {
             pick_folder,
             scan,
             cancel_scan,
+            scan_drive,
+            folder_map,
+            folder_list,
+            biggest_files,
             clean,
             cancel_clean,
+            can_remove,
+            remove,
+            empty_bin,
+            open_folder,
             reveal
         ])
         .run(tauri::generate_context!())

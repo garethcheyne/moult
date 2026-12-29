@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { ago, canAdd, easy, gains, onDrive, size, tree, type Docker, type Item } from './model'
+import { ago, canAdd, easy, gains, onDrive, places, size, type Docker, type Item } from './model'
 
 const GB = 2 ** 30
 const item = (o: Partial<Item>): Item => ({
@@ -30,10 +30,18 @@ test('docker items belong to the drive with its virtual disk', () => {
   expect(onDrive(list, 'C:', null)).toHaveLength(1)
 })
 
-test('the map adds up to the space in use', () => {
-  const t = tree({ name: 'C:', total: 10 * GB, free: 4 * GB }, [item({}), item({ area: 'cache', group: 'Package caches' })])
-  expect(t.bytes).toBe(6 * GB)
-  expect(t.children.reduce((n, c) => n + c.bytes, 0)).toBe(6 * GB)
+test('folders know what can go inside them', () => {
+  const p = places([
+    item({ path: 'C:\\a\\web\\.next' }),
+    item({ path: 'C:\\a\\web\\dist', safety: 'data', clean: 'no' }),
+    item({ path: 'C:\\ab\\.next' }),
+    item({ path: 'C:\\temp', name: 'old' }), item({ path: 'C:\\temp', name: 'recent', safety: 'keep', clean: 'no' }),
+  ])
+  expect(p.within('C:\\a')).toBe(GB)
+  expect(p.within('C:\\')).toBe(3 * GB)
+  expect(p.kind('C:\\A\\web\\.next\\cache')).toBe('rebuild')
+  expect(p.kind('C:\\a\\web')).toBe('other')
+  expect(p.at('C:\\temp')).toBeUndefined()
 })
 
 test('text', () => {

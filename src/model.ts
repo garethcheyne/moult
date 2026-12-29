@@ -2,6 +2,9 @@
 
 export type Safety = 'rebuild' | 'download' | 'data' | 'keep' | 'compact'
 
+/** `other`: ordinary files, which Moult has no opinion about. */
+export type Kind = Safety | 'other'
+
 export type Item = {
   id: string
   area: 'build' | 'cache' | 'docker'
@@ -17,6 +20,16 @@ export type Item = {
   lastActive: number | null
   shared: boolean
   unreadable: number
+}
+export type Entry = {
+  name: string
+  path: string
+  folder: boolean
+  bytes: number
+  files: number
+  modified: number
+  unreadable: number
+  children: Entry[]
 }
 export type Outcome = { id: string; status: 'cleaned' | 'partly' | 'skipped'; freed: number; reason: string | null }
 export type Drive = { name: string; total: number; free: number }
@@ -94,25 +107,35 @@ export function groups(items: Item[]): Node[] {
     .sort((a, b) => b.bytes - a.bytes)
 }
 
-export function tree(drive: Drive, items: Item[]): Node {
-  const area = (a: Item['area']) => items.filter((i) => i.area === a)
-  const kids = [
-    node('docker', 'Docker', area('docker'), groups(area('docker'))),
-    node('build', 'Build folders', area('build'), groups(area('build'))),
-    node('cache', 'Package caches', area('cache'), area('cache').map(leaf)),
-  ].filter((n) => n.bytes > 0)
-  const found = kids.reduce((n, k) => n + k.bytes, 0)
-  const root = node('drive', drive.name, items, kids)
-  const rest = Math.max(0, drive.total - drive.free - found)
-  root.children.push({ id: 'rest', name: 'Everything else', bytes: rest, items: [], children: [], safety: 'keep' })
-  return { ...root, bytes: found + rest }
-}
+export type Places = ReturnType<typeof places>
 
-export function find(root: Node, id: string): Node[] {
-  if (root.id === id) return [root]
-  for (const c of root.children) {
-    const path = find(c, id)
-    if (path.length) return [root, ...path]
+/** Looks up what a scan found by folder. */
+export function places(items: Item[]) {
+  const byPath = new Map<string, Item[]>()
+  for (const i of items) {
+    const key = i.path?.toLowerCase()
+    if (key) byPath.set(key, [...(byPath.get(key) ?? []), i])
   }
-  return []
+  const list = [...byPath]
+  /** The one item at a path. Temp holds two, so it has none. */
+  const at = (path: string) => {
+    const found = byPath.get(path.toLowerCase())
+    return found?.length === 1 ? found[0] : undefined
+  }
+  return {
+    at,
+    /** The label of a path, or of the found folder it is inside. */
+    kind(path: string): Kind {
+      for (let p = path; p.length > 2; p = p.slice(0, Math.max(0, p.lastIndexOf('\\')))) {
+        const i = at(p)
+        if (i) return i.safety
+      }
+      return 'other'
+    },
+    /** Bytes inside a folder that can be cleaned in bulk. */
+    within(path: string) {
+      const base = path.toLowerCase().replace(/\\$/, '')
+      return list.reduce((n, [p, found]) => (p === base || p.startsWith(base + '\\') ? n + total(found.filter((i) => easy(i) && canAdd(i))) : n), 0)
+    },
+  }
 }

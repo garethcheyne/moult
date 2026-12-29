@@ -1,16 +1,18 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  LABEL, ago, canAdd, counted, easy, find, gains, groups, onDrive, size, total, tree,
-  type Docker, type Drive, type Item, type Message, type Node, type Outcome, type Safety,
+  LABEL, ago, canAdd, counted, easy, gains, groups, onDrive, size, total,
+  type Docker, type Drive, type Item, type Message, type Outcome,
 } from './model'
-import { Sunburst } from './Sunburst'
+import { DriveView, FilesView } from './DriveView'
+import { Menu, Remove, actionsFor, menuAt, type MenuAt, type Target } from './Menu'
+import { Dialog, Dot, Key, type Ctx } from './ui'
 
-type Tab = 'map' | 'dev' | 'docker'
+type Tab = 'drive' | 'files' | 'dev' | 'docker'
 type Info = { drives: Drive[]; roots: string[] }
 type Found = { items: Item[]; docker: Docker | null; files: number; badRoots: string[] }
 const EMPTY: Found = { items: [], docker: null, files: 0, badRoots: [] }
-const TABS: [Tab, string][] = [['map', 'Map'], ['dev', 'Dev caches'], ['docker', 'Docker']]
+const TABS: [Tab, string][] = [['drive', 'Folders'], ['files', 'Biggest files'], ['dev', 'Dev caches'], ['docker', 'Docker']]
 const THREE_MONTHS = 91 * 86_400_000
 const FIRST = 6
 
@@ -21,10 +23,14 @@ export function App() {
   const [stopped, setStopped] = useState(false)
   const [error, setError] = useState('')
   const [driveName, setDriveName] = useState('')
-  const [tab, setTab] = useState<Tab>('map')
-  const [focus, setFocus] = useState('drive')
+  const [tab, setTab] = useState<Tab>('drive')
+  const [trees, setTrees] = useState<Record<string, number>>({})
+  const [walking, setWalking] = useState<{ files: number; bytes: number } | null>(null)
   const [basket, setBasket] = useState<ReadonlySet<string>>(new Set())
   const [dialog, setDialog] = useState<'folders' | 'review' | null>(null)
+  const [menu, setMenu] = useState<MenuAt | null>(null)
+  const [removing, setRemoving] = useState<{ target: Target; forGood: boolean } | null>(null)
+  const [single, setSingle] = useState<Item | null>(null)
   const run = useRef(0)
 
   const scan = useCallback(async () => {
@@ -63,12 +69,45 @@ export function App() {
 
   const drive = info.drives.find((d) => d.name === driveName) ?? info.drives[0]
   const items = useMemo(() => (drive ? onDrive(found.items, drive.name, found.docker) : []), [found, drive])
-  const root = useMemo(() => drive && tree(drive, items), [drive, items])
+
+  // Reads every folder on the chosen drive, once per scan.
+  const walk = useRef(0)
+  const name = drive?.name
+  useEffect(() => {
+    if (!name || name in trees) return
+    const mine = ++walk.current
+    const live = () => mine === walk.current
+    const channel = new Channel<{ files: number; bytes: number }>()
+    channel.onmessage = (w) => {
+      if (!live()) return
+      setWalking((old) => old && w)
+      // A new number makes the folder views read the latest sizes.
+      setTrees((t) => ({ ...t, [name]: Date.now() }))
+    }
+    setTrees((t) => ({ ...t, [name]: 0 }))
+    setWalking({ files: 0, bytes: 0 })
+    invoke<boolean>('scan_drive', { drive: name, channel })
+      .then((ok) => {
+        if (!live()) return
+        setTrees((t) => ({ ...t, [name]: Date.now() }))
+        setWalking(null)
+        if (!ok) setStopped(true)
+      }, (e) => {
+        if (!live()) return
+        setTrees((t) => ({ ...t, [name]: 0 }))
+        setWalking(null)
+        setError(String(e))
+      })
+  }, [name, trees])
   const chosen = items.filter((i) => basket.has(i.id) && canAdd(i))
   const ready = items.filter((i) => easy(i) && canAdd(i))
   const rebuilds = ready.filter((i) => i.safety === 'rebuild')
 
-  const toggle = (list: Item[]) =>
+  const rescan = () => {
+    setTrees({})
+    void scan()
+  }
+  const toggleItems = (list: Item[]) =>
     setBasket((old) => {
       const next = new Set(old)
       const on = list.every((i) => next.has(i.id))
@@ -76,16 +115,31 @@ export function App() {
       return next
     })
   const reveal = (path: string) => invoke('reveal', { path }).catch((e) => setError(String(e)))
-  const ctx: Ctx = { basket, toggle, reveal }
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const ctx: Ctx = { basket, toggleItems, reveal, menu: (e, t) => setMenu(menuAt(e, t)) }
+  const report = (e: unknown) => setError(String(e))
+  const emptyBin = async () => {
+    if (drive && (await invoke<boolean>('empty_bin', { drive: drive.name }).catch(report))) rescan()
+  }
+  /** Takes a deleted path out of view without reading the whole drive again. */
+  const removed = async (path: string) => {
+    const base = path.toLowerCase()
+    const inside = (p: string | null) => !!p && (p.toLowerCase() === base || p.toLowerCase().startsWith(base + '\\'))
+    setFound((f) => ({ ...f, items: f.items.filter((i) => !inside(i.path)) }))
+    setInfo(await invoke<Info>('info'))
+    if (drive) setTrees((t) => ({ ...t, [drive.name]: Date.now() }))
+  }
+  const version = (drive && trees[drive.name]) || 0
 
-  if (!drive || !root) return <main className="empty">{error || 'Starting…'}</main>
+  const busy = scanning || !!walking
+  if (!drive) return <main className="empty">{error || 'Starting…'}</main>
   return (
-    <div id="app">
+    <div id="app" onContextMenu={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault() }}>
       <nav aria-label="Drives">
         <div className="brand"><Mark />Moult</div>
         <h3>Drives</h3>
         {info.drives.map((d) => (
-          <button key={d.name} className="drive" aria-pressed={d === drive} onClick={() => { setDriveName(d.name); setFocus('drive') }}>
+          <button key={d.name} className="drive" aria-pressed={d === drive} onClick={() => setDriveName(d.name)}>
             <b>{d.name}</b>
             <span className="gauge"><i style={{ width: `${100 - (100 * d.free) / d.total}%` }} /></span>
             <small className="dim">{size(d.free)} free</small>
@@ -103,10 +157,10 @@ export function App() {
             <p className="dim">{size(drive.free)} free of {size(drive.total)}</p>
           </div>
           <div className="top">
-            <small className="dim" role="status">{scanning && `Scanning, ${found.files.toLocaleString()} files`}</small>
-            {scanning
+            <small className="dim" role="status">{busy && `Scanning, ${(walking?.files || found.files).toLocaleString()} files`}</small>
+            {busy
               ? <button onClick={() => invoke('cancel_scan')}>Stop</button>
-              : <button onClick={scan}>Scan again</button>}
+              : <button onClick={rescan}>Scan again</button>}
             <div className="tabs">
               {TABS.map(([k, t]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{t}</button>)}
             </div>
@@ -115,7 +169,12 @@ export function App() {
         {error && <p className="note" role="alert">{error}</p>}
         {stopped && <p className="note" role="status">You stopped the scan, so some items are missing. Scan again for the full picture.</p>}
         {found.badRoots.map((r) => <p key={r} className="note" role="alert">Couldn’t read {r}. Check it in Project folders.</p>)}
-        {tab === 'map' && <MapView root={root} focus={focus} setFocus={setFocus} {...ctx} />}
+        {(tab === 'drive' || tab === 'files') && walking && (
+          <progress aria-label={`Reading ${drive.name}`} max={drive.total - drive.free} value={walking.bytes} />
+        )}
+        {(tab === 'drive' || tab === 'files') && !version && <p className="dim">{walking ? `Opening ${drive.name}…` : `${drive.name} hasn’t been measured. Scan again to see its folders.`}</p>}
+        {tab === 'drive' && version > 0 && <DriveView key={drive.name} root={`${drive.name}\\`} version={version} partial={!!walking || stopped} used={drive.total - drive.free} items={items} {...ctx} />}
+        {tab === 'files' && version > 0 && <FilesView key={drive.name} drive={drive.name} version={version} {...ctx} />}
         {tab === 'dev' && <DevView items={items.filter((i) => i.area !== 'docker')} scanning={scanning} roots={info.roots} {...ctx} />}
         {tab === 'docker' && <DockerView docker={found.docker} items={found.items.filter((i) => i.area === 'docker')} {...ctx} />}
       </main>
@@ -124,14 +183,14 @@ export function App() {
           <>
             <Gains items={chosen} suffix={`in your basket, ${chosen.length} item${chosen.length > 1 ? 's' : ''}`} />
             <span className="act">
-              <button className="plain" onClick={() => toggle(chosen)}>Empty basket</button>
-              <button className="go" disabled={scanning} onClick={() => setDialog('review')}>{scanning ? 'Scanning…' : 'Review and clean'}</button>
+              <button className="plain" onClick={() => toggleItems(chosen)}>Empty basket</button>
+              <button className="go" disabled={busy} onClick={() => setDialog('review')}>{busy ? 'Scanning…' : 'Review and clean'}</button>
             </span>
           </>
         ) : (
           <>
             <Gains items={ready} suffix={`can go from ${drive.name}`} />
-            <button className="go" disabled={!rebuilds.length} onClick={() => toggle(rebuilds)}>
+            <button className="go" disabled={!rebuilds.length} onClick={() => toggleItems(rebuilds)}>
               Add everything that rebuilds
             </button>
           </>
@@ -142,25 +201,41 @@ export function App() {
           setDialog(null)
           try {
             await invoke('set_roots', { roots })
-            await scan()
+            rescan()
           } catch (e) {
             setError(String(e))
           }
         }} />
       )}
+      {menu && (
+        <Menu at={menu} onClose={closeMenu} actions={actionsFor(menu.target, {
+          busy, inBasket: !!menu.target.item && basket.has(menu.target.item.id), reveal, emptyBin,
+          open: (path) => void invoke('open_folder', { path }).catch(report),
+          copy: (path) => void navigator.clipboard.writeText(path).catch(report),
+          toggle: (i) => toggleItems([i]),
+          clean: (i) => { setSingle(i); setDialog('review') },
+          remove: (target, forGood) => setRemoving({ target, forGood }),
+        })} />
+      )}
+      {removing && (
+        <Remove {...removing} onClose={(gone) => {
+          const { path } = removing.target
+          setRemoving(null)
+          if (gone) void removed(path)
+        }} />
+      )}
       {dialog === 'review' && (
-        <Review items={chosen} drive={drive.name} onClose={(cleaned) => {
+        <Review items={single ? [single] : chosen} drive={drive.name} onClose={(cleaned) => {
           setDialog(null)
+          setSingle(null)
           if (!cleaned) return
           setBasket(new Set())
-          void scan()
+          rescan()
         }} />
       )}
     </div>
   )
 }
-
-type Ctx = { basket: ReadonlySet<string>; toggle: (i: Item[]) => void; reveal: (path: string) => void }
 
 function Gains({ items, suffix }: { items: Item[]; suffix: string }) {
   const g = gains(items)
@@ -172,12 +247,7 @@ function Gains({ items, suffix }: { items: Item[]; suffix: string }) {
   )
 }
 
-const Dot = ({ safety }: { safety: Safety }) => <i className={`dot ${safety}`} />
-const Key = () => (
-  <div className="key">{(Object.keys(LABEL) as Safety[]).map((s) => <span key={s}><Dot safety={s} />{LABEL[s]}</span>)}</div>
-)
-
-function Row({ item, basket, toggle, reveal }: { item: Item } & Ctx) {
+function Row({ item, basket, toggleItems, reveal, menu }: { item: Item } & Ctx) {
   const on = basket.has(item.id)
   const facts = [
     item.note,
@@ -186,16 +256,16 @@ function Row({ item, basket, toggle, reveal }: { item: Item } & Ctx) {
     item.unreadable > 0 && `${item.unreadable} folder${item.unreadable > 1 ? 's' : ''} couldn’t be read`,
   ].filter(Boolean)
   return (
-    <div className="row">
+    <div className="row" onContextMenu={(e) => item.path && item.area !== 'docker' && !item.name.startsWith('Temp') && menu(e, { path: item.path, name: item.name, bytes: item.bytes, folder: true, item })}>
       <div>
         {item.path
           ? <button className="name" title={`Show ${item.path} in Explorer`} onClick={() => reveal(item.path!)}>{item.name}</button>
           : <span className="name">{item.name}</span>}
-        <span className="meta"><Dot safety={item.safety} />{LABEL[item.safety]}. {facts.join(', ')}</span>
+        <span className="meta"><Dot kind={item.safety} />{LABEL[item.safety]}. {facts.join(', ')}</span>
       </div>
       <span className={item.shared ? 'num dim' : 'num'}>{size(item.bytes)}</span>
       {canAdd(item)
-        ? <button className={on ? 'in' : ''} aria-pressed={on} aria-label={`${on ? 'Remove' : 'Add'} ${item.name}`} onClick={() => toggle([item])}>{on ? 'Added' : 'Add'}</button>
+        ? <button className={on ? 'in' : ''} aria-pressed={on} aria-label={`${on ? 'Remove' : 'Add'} ${item.name}`} onClick={() => toggleItems([item])}>{on ? 'Added' : 'Add'}</button>
         : <small className="dim center">{item.safety === 'keep' ? 'Keep' : item.area === 'docker' ? 'Not yet' : 'By hand'}</small>}
     </div>
   )
@@ -215,50 +285,6 @@ function Rows({ items, ...ctx }: { items: Item[] } & Ctx) {
         </button>
       )}
     </>
-  )
-}
-
-function summary(n: Node) {
-  const g = gains(n.items.filter(easy))
-  if (n.id.startsWith('docker')) return g.docker ? `${size(g.docker)} can go inside` : 'nothing to remove'
-  return g.drive ? `${size(g.drive)} can go` : 'nothing to remove'
-}
-
-function MapView({ root, focus, setFocus, ...ctx }: { root: Node; focus: string; setFocus: (id: string) => void } & Ctx) {
-  const found = find(root, focus)
-  const path = found.length ? found : [root]
-  const here = path[path.length - 1]
-  const pick = (n: Node) => {
-    if (n.children.length) setFocus(n.id)
-    else if (n.items.some(canAdd)) ctx.toggle(n.items)
-  }
-  const selected = (n: Node) => {
-    const can = n.items.filter((i) => easy(i) && canAdd(i))
-    return n.items.length === 1 ? ctx.basket.has(n.items[0].id) : can.length > 0 && can.every((i) => ctx.basket.has(i.id))
-  }
-  return (
-    <div className="map">
-      <Sunburst root={root} path={path} summary={summary(here)} selected={selected} onPick={pick} />
-      <div>
-        {path.length > 1 && (
-          <div className="crumb">
-            {path.map((n, i) => <span key={n.id}>{i > 0 && <span className="dim">/</span>}<button className="plain" onClick={() => setFocus(n.id)}>{n.name}</button></span>)}
-          </div>
-        )}
-        {here.children.some((c) => c.children.length)
-          ? here.children.map((c) => (
-              <div className="row two" key={c.id}>
-                <div>
-                  {c.children.length ? <button className="name" onClick={() => setFocus(c.id)}>{c.name}</button> : <span className="name">{c.name}</span>}
-                  <span className="meta"><Dot safety={c.safety} />{c.id === 'rest' ? 'Not scanned yet' : summary(c)}</span>
-                </div>
-                <span className="num">{size(c.bytes)}</span>
-              </div>
-            ))
-          : <Rows key={here.id} items={here.items} {...ctx} />}
-        <Key />
-      </div>
-    </div>
   )
 }
 
@@ -284,7 +310,7 @@ function DevView({ items, scanning, roots, ...ctx }: { items: Item[]; scanning: 
           <section className="group" key={g.id}>
             <header>
               <h2>{g.name} <span className="dim">{size(g.items.reduce((n, i) => n + i.bytes, 0))}</span></h2>
-              {can.length > 0 && <button onClick={() => ctx.toggle(can)}>{all ? 'Remove all' : `Add all that can go, ${size(total(can))}`}</button>}
+              {can.length > 0 && <button onClick={() => ctx.toggleItems(can)}>{all ? 'Remove all' : `Add all that can go, ${size(total(can))}`}</button>}
             </header>
             <Rows items={g.items} {...ctx} />
           </section>
@@ -333,15 +359,6 @@ function DockerView({ docker, items, ...ctx }: { docker: Docker | null; items: I
       ))}
     </div>
   )
-}
-
-function Dialog({ title, locked, onClose, children }: { title: string; locked?: boolean; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const d = ref.current!
-    if (!d.open) d.showModal()
-  }, [])
-  return <dialog ref={ref} aria-label={title} onCancel={(e) => locked && e.preventDefault()} onClose={onClose}><div><h2>{title}</h2>{children}</div></dialog>
 }
 
 function Folders({ roots, onClose, onSave }: { roots: string[]; onClose: () => void; onSave: (r: string[]) => void }) {
@@ -429,7 +446,7 @@ function Review({ items: chosen, drive, onClose }: { items: Item[]; drive: strin
           <div className="row two" key={i.id}>
             <div>
               <b>{i.group}: {i.name}</b>
-              <span className="meta"><Dot safety={i.safety} />{LABEL[i.safety]}. {i.note}</span>
+              <span className="meta"><Dot kind={i.safety} />{LABEL[i.safety]}. {i.note}</span>
               <code>{i.clean.startsWith('command') ? `Runs ${i.command}` : i.path}</code>
             </div>
             <span className="num">{size(i.bytes)}</span>

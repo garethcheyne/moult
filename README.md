@@ -9,12 +9,15 @@ safe to remove, and what it costs to get back.
 
 ## What it does
 
-- **Map:** a zoomable view of build folders, package caches and Docker on each drive.
+- **Folders:** a tree and a zoomable map of the whole drive, filling in as it is read.
+- **Biggest files:** the 200 largest files on the drive.
 - **Dev caches:** `node_modules`, `.next`, `target`, `bin`/`obj`, npm, Cargo, Gradle,
   NuGet, Playwright and more, with search and a filter for projects unused for 3 months.
 - **Docker:** images, volumes, build cache, and the free space trapped in Docker
   Desktop's virtual disk. View only for now.
 - **Clean:** collect items in a basket, review them, then delete.
+- **Right-click** anything to open it in Explorer, copy its path, move it to the Recycle
+  Bin or delete it for good.
 
 Every item has a label:
 
@@ -34,6 +37,8 @@ Every item has a label:
 - Each item is checked again just before it is removed, and skipped if it changed.
 - A folder with open files is skipped whole, not half deleted.
 - Links are removed, never followed.
+- Windows, installed programs, your main profile folders and Docker's data can't be deleted
+  from the right-click menu.
 - Where a tool has its own clean command, such as `npm cache clean`, Moult runs that.
 - Files that `node_modules` shares with the pnpm store are counted once.
 
@@ -75,4 +80,4 @@ cargo run -p moult-scan --example report -- C:\path\to\projects
 
 - Cleaning Docker, and a guided compact of its virtual disk
 - Servers over SSH
-- A map of the whole drive
+- Folders that need administrator rights to read

@@ -6,8 +6,9 @@ shows what is safe to delete and what it costs to get back.
 ## Status (2026-12-30)
 
 - The owner agreed to the name Moult and said to start building.
-- **Working:** a desktop app that scans build folders, package caches and Docker, and
-  cleans build folders and caches. Docker is view only.
+- **Working:** a desktop app that reads the whole drive (folder tree, map and biggest
+  files, filling in live), finds dev caches and Docker storage, and cleans build folders
+  and caches. A right-click menu opens, recycles or deletes anything. Docker is view only.
 - Next: Docker cleaning and the guided compact. Then SSH.
 - Private GitHub repository: garethcheyne/moult.
 
@@ -15,10 +16,14 @@ shows what is safe to delete and what it costs to get back.
 
 - `crates/moult-scan/`: the scanner. Only reads. `projects.rs` holds the build folder
   rules, `caches.rs` the cache locations, `docker.rs` Docker and its virtual disk.
-- `crates/moult-clean/`: the only code that deletes. Keep it that way.
+- `crates/moult-scan/src/tree.rs`: the whole-drive walk, without administrator rights.
+  Reading the NTFS file table instead would be faster but needs them.
+- `crates/moult-clean/`: the only code that deletes. Keep it that way. `guard.rs` lists
+  the places it always refuses.
 - `src-tauri/`: the window and its commands. Settings: `settings.json` in the app's
   config folder (`%APPDATA%\local.moult.desktop`).
-- `src/`: the React interface. `model.ts` holds the sums, `Sunburst.tsx` the map.
+- `src/`: the React interface. `model.ts` holds the sums, `DriveView.tsx` the tree,
+  `Sunburst.tsx` the map, `Menu.tsx` the right-click menu.
 - `design/mockup.html`: the original mockup, with an SSH flow not built yet.
   Online copy: https://claude.ai/artifact/VUcrtMhxGWSLhMMrHatzAX
 - `design/logo/`: the logo. The shell is hard to see at 16 px, so the taskbar needs a
@@ -38,10 +43,11 @@ shows what is safe to delete and what it costs to get back.
 - Committed files, or a common name such as `build` that Git doesn't ignore, always mean
   "Check first". Volumes are never added in bulk.
 - Docker is never started by a scan.
-- The page sends item IDs, never paths. Each item is labelled again just before removal.
+- Cleaning takes item IDs, never paths. Each item is labelled again just before removal.
+- Right-click deletes take a path, which must pass `guard::check` and be confirmed.
 - A folder is renamed before deletion, which Windows refuses while files in it are open.
-- "Check first" items are never deleted by Moult; the user does it by hand. The one
-  exception is `pnpm store prune`, which keeps everything still in use.
+- "Check first" items never go in the basket; the user removes them one at a time from the
+  right-click menu. The one exception is `pnpm store prune`, which keeps everything still in use.
 - Never test cleaning on the owner's real folders. Use temporary ones.
 
 ## What the owner asked for

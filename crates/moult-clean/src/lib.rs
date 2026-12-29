@@ -4,6 +4,12 @@
 //! - A folder is renamed first. Windows refuses that while anything inside is
 //!   open, so a folder in use is left whole instead of half deleted.
 //! - Links are removed, never followed.
+//! - Anything else the user picks by hand goes through `guard`, which refuses
+//!   places Windows, programs or Docker need.
+
+pub mod guard;
+#[cfg(windows)]
+pub mod shell;
 
 use std::{
     env, fs, io,
@@ -57,6 +63,20 @@ pub fn clean(items: &[Item], progress: &Progress, emit: &(dyn Fn(Outcome) + Sync
         folders.par_iter().for_each(|i| run(i));
         commands.iter().for_each(|i| run(i));
     });
+}
+
+/// Deletes one file or folder the user picked and confirmed.
+pub fn purge(path: &Path) -> Result<Outcome, String> {
+    let real = guard::check(path)?;
+    let total = Tally::default();
+    remove(&real, &total).map_err(|_| "Something is using it, or Windows denied access.".to_string())?;
+    let (status, freed, reason) = total.result();
+    Ok(Outcome {
+        id: path.to_string_lossy().into_owned(),
+        status,
+        freed,
+        reason,
+    })
 }
 
 fn outcome(i: &Item, status: Status, freed: u64, reason: Option<String>) -> Outcome {
@@ -166,20 +186,23 @@ struct Tally {
     failed: AtomicU64,
 }
 impl Tally {
-    fn outcome(&self, i: &Item) -> Outcome {
+    fn result(&self) -> (Status, u64, Option<String>) {
         let (freed, failed) = (self.freed.load(Ordering::Relaxed), self.failed.load(Ordering::Relaxed));
-        match failed {
-            0 => outcome(i, Status::Cleaned, freed, None),
-            n => {
-                let status = if freed > 0 { Status::Partly } else { Status::Skipped };
-                outcome(
-                    i,
-                    status,
-                    freed,
-                    Some(format!("{n} item{} couldn’t be removed", if n == 1 { "" } else { "s" })),
-                )
-            }
-        }
+        let status = match (failed, freed) {
+            (0, _) => Status::Cleaned,
+            (_, 0) => Status::Skipped,
+            _ => Status::Partly,
+        };
+        let s = if failed == 1 { "" } else { "s" };
+        (
+            status,
+            freed,
+            (failed > 0).then(|| format!("{failed} item{s} couldn’t be removed")),
+        )
+    }
+    fn outcome(&self, i: &Item) -> Outcome {
+        let (status, freed, reason) = self.result();
+        outcome(i, status, freed, reason)
     }
 }
 
@@ -376,6 +399,22 @@ mod tests {
         assert_eq!(items[0].group, "Interrupted cleans");
         assert_eq!(run(&items)[0].status, Status::Cleaned);
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn purging_a_picked_folder_or_file() {
+        let t = tempfile::tempdir().unwrap();
+        put(t.path(), "pick/a");
+        let f = put(t.path(), "file");
+        let keep = put(t.path(), "keep");
+        let open = fs::File::open(t.path().join("pick").join("a")).unwrap();
+        assert!(purge(&t.path().join("pick")).is_err(), "in use");
+        assert!(t.path().join("pick").join("a").exists());
+        drop(open);
+        assert_eq!(purge(&t.path().join("pick")).unwrap().freed, 5);
+        assert_eq!(purge(&f).unwrap().status, Status::Cleaned);
+        assert!(keep.exists() && fs::read_dir(t.path()).unwrap().count() == 1);
+        assert!(purge(&PathBuf::from(env::var_os("SystemRoot").unwrap()).join("Temp")).is_err());
     }
 
     #[test]

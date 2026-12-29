@@ -1,15 +1,17 @@
-//! The Moult window. Read-only: no command here changes anything outside
-//! Moult's own settings file.
+//! The Moult window. The page names items by ID; it can never pass a path to
+//! delete. Only items from the last scan can be cleaned (see moult-clean).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{
+    collections::{HashMap, HashSet},
     fs,
     path::PathBuf,
     sync::{atomic::Ordering, mpsc, Arc, Mutex},
     time::Duration,
 };
 
-use moult_scan::{Drive, Event, Progress};
+use moult_clean::Outcome;
+use moult_scan::{Drive, Event, Item, Progress};
 use serde::{Deserialize, Serialize};
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -23,6 +25,10 @@ struct Settings {
 #[derive(Default)]
 struct App {
     scan: Mutex<Option<Arc<Progress>>>,
+    /// What the last scan found, by ID.
+    found: Mutex<HashMap<String, Item>>,
+    /// Set while cleaning.
+    clean: Mutex<Option<Arc<Progress>>>,
 }
 
 #[derive(Serialize)]
@@ -85,11 +91,15 @@ fn pick_folder(app: AppHandle) -> Option<PathBuf> {
 /// Runs until the scan ends. Starting another scan cancels this one.
 /// Returns whether it finished.
 #[tauri::command(async)]
-fn scan(app: AppHandle, state: State<App>, channel: Channel<Message>) -> bool {
+fn scan(app: AppHandle, state: State<App>, channel: Channel<Message>) -> Result<bool, String> {
+    if state.clean.lock().unwrap().is_some() {
+        return Err("Wait for cleaning to finish, then scan again.".into());
+    }
     let progress = Arc::new(Progress::default());
     if let Some(old) = state.scan.lock().unwrap().replace(progress.clone()) {
         old.cancel();
     }
+    state.found.lock().unwrap().clear();
     let (done, wait) = mpsc::channel::<()>();
     let (files, updates) = (&progress.files, &channel);
     std::thread::scope(|s| {
@@ -103,11 +113,46 @@ fn scan(app: AppHandle, state: State<App>, channel: Channel<Message>) -> bool {
             }
         });
         moult_scan::scan(&roots(&app), &progress, &|e| {
+            if let Event::Item(i) = &e {
+                // A cancelled scan may still be ending while a new one runs.
+                if !progress.is_cancelled() {
+                    state.found.lock().unwrap().insert(i.id.clone(), i.clone());
+                }
+            }
             let _ = channel.send(Message::Found(e));
         });
         drop(done);
     });
-    !progress.is_cancelled()
+    Ok(!progress.is_cancelled())
+}
+
+/// Deletes the named items, reporting each one as it ends.
+#[tauri::command(async)]
+fn clean(state: State<App>, ids: HashSet<String>, channel: Channel<Outcome>) -> Result<(), String> {
+    let progress = Arc::new(Progress::default());
+    {
+        let mut running = state.clean.lock().unwrap();
+        if running.is_some() {
+            return Err("Moult is already cleaning.".into());
+        }
+        *running = Some(progress.clone());
+    }
+    let items: Vec<Item> = {
+        let found = state.found.lock().unwrap();
+        ids.iter().filter_map(|id| found.get(id).cloned()).collect()
+    };
+    moult_clean::clean(&items, &progress, &|o| {
+        let _ = channel.send(o);
+    });
+    *state.clean.lock().unwrap() = None;
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_clean(state: State<App>) {
+    if let Some(p) = state.clean.lock().unwrap().as_ref() {
+        p.cancel();
+    }
 }
 
 #[tauri::command]
@@ -142,6 +187,8 @@ fn main() {
             pick_folder,
             scan,
             cancel_scan,
+            clean,
+            cancel_clean,
             reveal
         ])
         .run(tauri::generate_context!())

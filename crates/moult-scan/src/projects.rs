@@ -11,7 +11,7 @@ use std::{
 
 use rayon::prelude::*;
 
-use crate::{millis, quiet, size, Area, Event, Item, Progress, Safety};
+use crate::{millis, quiet, size, Area, Clean, Event, Item, Progress, Safety, REMOVING};
 
 struct Rule {
     dir: &'static str,
@@ -88,6 +88,8 @@ const RULES: &[Rule] = &[
         "Comes back with terraform init",
     ),
 ];
+
+static LEFTOVER: Rule = rule("", &[], false, Rebuild, "Left over from a clean that was interrupted");
 
 /// Names that are worth showing even with no project file beside them,
 /// marked as something to check.
@@ -191,6 +193,9 @@ fn walk(dir: &Path, root: &Path, in_git: bool, progress: &Progress, emit: &(dyn 
 
 /// `None`: an ordinary folder. `Some(None)`: known name, but no project beside it.
 fn classify(name: &str, files: &[String]) -> Option<Option<&'static Rule>> {
+    if name.starts_with(REMOVING) {
+        return Some(Some(&LEFTOVER));
+    }
     let beside = |pat: &str| match pat.strip_prefix('*') {
         Some(ext) => files.iter().any(|f| f.ends_with(ext)),
         None => files.iter().any(|f| f.eq_ignore_ascii_case(pat)),
@@ -200,6 +205,29 @@ fn classify(name: &str, files: &[String]) -> Option<Option<&'static Rule>> {
         .find(|r| r.dir == name && (r.beside.is_empty() || r.beside.iter().any(|b| beside(b))))
         .map(Some)
         .or_else(|| ORPHANS.contains(&name).then_some(None))
+}
+
+/// The label a folder would get if it were scanned now.
+pub fn label_now(path: &Path) -> Option<Safety> {
+    let project = path.parent()?;
+    let name = path.file_name()?.to_str()?;
+    // A link in its place would lead somewhere that was never scanned.
+    if !fs::symlink_metadata(path).ok()?.file_type().is_dir() {
+        return None;
+    }
+    let files: Vec<String> = fs::read_dir(project)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| Some(e.file_name().to_str()?.to_lowercase()))
+        .collect();
+    let rule = classify(&name.to_lowercase(), &files)?;
+    let git = if in_repo(project) {
+        ask_git(project, name)
+    } else {
+        Git::NoRepo
+    };
+    Some(label(rule, git).0)
 }
 
 fn measure(f: Found, project: &Path, root: &Path, project_newest: u64, progress: &Progress) -> Option<Item> {
@@ -230,10 +258,15 @@ fn measure(f: Found, project: &Path, root: &Path, project_newest: u64, progress:
         id: f.path.to_string_lossy().into_owned(),
         area: Area::Build,
         shared: dir_name == "node_modules" && f.path.join(".pnpm").is_dir() && size::mostly_linked(&f.path),
-        group: dir_name,
+        group: if dir_name.starts_with(REMOVING) {
+            "Interrupted cleans".into()
+        } else {
+            dir_name
+        },
         name,
         bytes: s.bytes,
         safety,
+        clean: if safety == Data { Clean::No } else { Clean::Folder },
         note: note.into(),
         command: None,
         last_active: (last > 0).then_some(last),

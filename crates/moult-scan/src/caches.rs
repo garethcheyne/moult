@@ -12,8 +12,9 @@ use rayon::prelude::*;
 use crate::{
     millis,
     size::{self, Size},
-    Area, Event, Item, Progress,
+    Area, Clean, Event, Item, Progress,
     Safety::{self, *},
+    REMOVING,
 };
 
 struct Cache {
@@ -206,6 +207,64 @@ fn known(home: &Path, local: &Path) -> Vec<Cache> {
     out
 }
 
+const OLD_TEMP: &str = "Temp, older than 7 days";
+
+fn how(c: &Cache) -> Clean {
+    match (c.command, c.safety) {
+        _ if c.name == OLD_TEMP => Clean::OldTemp,
+        (Some(_), Data) => Clean::CommandOnly,
+        (Some(_), _) => Clean::Command,
+        (None, Rebuild | Download) => Clean::Folder,
+        (None, _) => Clean::No,
+    }
+}
+
+/// Folders left beside a cache by a clean that was interrupted.
+fn leftovers(known: &[Cache]) -> Vec<Cache> {
+    let parents: std::collections::BTreeSet<_> = known.iter().filter_map(|c| c.path.parent()).collect();
+    parents
+        .into_iter()
+        .flat_map(|p| fs::read_dir(p).into_iter().flatten().flatten())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| e.file_name().to_string_lossy().starts_with(REMOVING))
+        .map(|e| Cache {
+            name: "Interrupted clean",
+            path: e.path(),
+            safety: Rebuild,
+            note: "Left over from a clean that was interrupted",
+            command: None,
+        })
+        .collect()
+}
+
+fn all(home: &Path, local: &Path) -> Vec<Cache> {
+    let mut v = known(home, local);
+    // Its own .cache entry would otherwise be listed twice.
+    v.retain(|c| {
+        !c.path
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with(REMOVING))
+    });
+    v.extend(leftovers(&v));
+    v
+}
+
+/// The label an item would get if it were scanned now.
+pub fn label_now(item: &Item) -> Option<Safety> {
+    let path = item.path.as_deref()?;
+    if item.name == OLD_TEMP {
+        return (path == env::temp_dir()).then_some(Rebuild);
+    }
+    if !fs::symlink_metadata(path).ok()?.file_type().is_dir() {
+        return None;
+    }
+    let (home, local) = (var("USERPROFILE")?, var("LOCALAPPDATA")?);
+    all(&home, &local)
+        .into_iter()
+        .find(|c| c.path == path && c.name == item.name)
+        .map(|c| c.safety)
+}
+
 pub fn scan(progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
     let (Some(home), Some(local)) = (var("USERPROFILE"), var("LOCALAPPDATA")) else {
         return;
@@ -219,6 +278,7 @@ pub fn scan(progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
                 name: c.name.into(),
                 bytes: s.bytes,
                 safety: c.safety,
+                clean: how(&c),
                 note: c.note.into(),
                 command: c.command.map(Into::into),
                 last_active: (s.newest > 0).then_some(s.newest),
@@ -230,7 +290,7 @@ pub fn scan(progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
     };
     rayon::join(
         || {
-            known(&home, &local)
+            all(&home, &local)
                 .into_par_iter()
                 .filter(|c| c.path.is_dir())
                 .for_each(|c| {
@@ -248,42 +308,62 @@ pub fn scan(progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
                 note,
                 command: None,
             };
-            send(
-                item("Temp, older than 7 days", Rebuild, "Nothing in it changed for a week"),
-                old,
-            );
+            send(item(OLD_TEMP, Rebuild, "Nothing in it changed for a week"), old);
             send(item("Temp, recent", Keep, "Programs may still be using it"), recent);
         },
     );
 }
 
-/// Splits Temp by top-level entry: untouched for a week, and everything else.
-fn split_temp(temp: &Path, progress: &Progress) -> (Size, Size) {
-    let cutoff = millis(SystemTime::now() - Duration::from_secs(7 * 24 * 3600));
+/// Top-level entries in Temp that nothing has touched for a week.
+pub fn old_temp_entries(temp: &Path, progress: &Progress) -> Vec<PathBuf> {
+    let cutoff = week_ago();
     let entries: Vec<_> = fs::read_dir(temp).into_iter().flatten().flatten().collect();
     entries
         .par_iter()
-        .filter_map(|e| {
-            let (t, m) = (e.file_type().ok()?, e.metadata().ok()?);
-            if t.is_symlink() {
-                return None;
-            }
-            let mut s = size::file(&m);
-            if t.is_dir() {
-                s = Size {
-                    bytes: 0,
-                    files: 0,
-                    ..s
-                }
-                .add(size::dir(&e.path(), progress));
-            }
-            Some(if s.newest < cutoff && s.unreadable == 0 {
+        .filter(|e| entry_size(e, progress).is_some_and(|s| is_old(&s, cutoff)))
+        .map(|e| e.path())
+        .collect()
+}
+
+fn week_ago() -> u64 {
+    millis(SystemTime::now() - Duration::from_secs(7 * 24 * 3600))
+}
+fn is_old(s: &Size, cutoff: u64) -> bool {
+    s.newest < cutoff && s.unreadable == 0
+}
+fn entry_size(e: &fs::DirEntry, progress: &Progress) -> Option<Size> {
+    let (t, m) = (e.file_type().ok()?, e.metadata().ok()?);
+    if t.is_symlink() {
+        return None;
+    }
+    let s = size::file(&m);
+    Some(if t.is_dir() {
+        Size {
+            bytes: 0,
+            files: 0,
+            ..s
+        }
+        .plus(size::dir(&e.path(), progress))
+    } else {
+        s
+    })
+}
+
+/// Splits Temp by top-level entry: untouched for a week, and everything else.
+fn split_temp(temp: &Path, progress: &Progress) -> (Size, Size) {
+    let cutoff = week_ago();
+    let entries: Vec<_> = fs::read_dir(temp).into_iter().flatten().flatten().collect();
+    entries
+        .par_iter()
+        .filter_map(|e| entry_size(e, progress))
+        .map(|s| {
+            if is_old(&s, cutoff) {
                 (s, Size::default())
             } else {
                 (Size::default(), s)
-            })
+            }
         })
-        .reduce(Default::default, |a, b| (a.0.add(b.0), a.1.add(b.1)))
+        .reduce(Default::default, |a, b| (a.0.plus(b.0), a.1.plus(b.1)))
 }
 
 #[cfg(test)]

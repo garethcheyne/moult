@@ -1914,6 +1914,7 @@ dependencies = [
 name = "moult"
 version = "0.1.0"
 dependencies = [
+ "moult-clean",
  "moult-scan",
  "serde",
  "serde_json",
@@ -1922,6 +1923,16 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+]
+
+[[package]]
+name = "moult-clean"
+version = "0.1.0"
+dependencies = [
+ "moult-scan",
+ "rayon",
+ "serde",
+ "tempfile",
 ]
 
 [[package]]

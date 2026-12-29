@@ -7,7 +7,7 @@ mod caches;
 mod docker;
 mod drives;
 mod projects;
-mod size;
+pub mod size;
 
 use std::{
     path::PathBuf,
@@ -18,9 +18,10 @@ use std::{
 
 use serde::Serialize;
 
+pub use caches::old_temp_entries;
 pub use docker::DockerReport;
 pub use drives::{drives, Drive};
-pub use projects::suggested_roots;
+pub use projects::{scan as scan_projects, suggested_roots};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -45,6 +46,26 @@ pub enum Area {
     Docker,
 }
 
+/// How moult-clean may remove an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Clean {
+    /// Not by Moult: it needs a person to look, or isn't supported yet.
+    No,
+    /// Delete the folder.
+    Folder,
+    /// Run the item's own command, or delete the folder if that tool is gone.
+    Command,
+    /// Only ever the item's own command.
+    CommandOnly,
+    /// Delete what has sat in Temp for a week.
+    OldTemp,
+}
+
+/// Folders are renamed to start with this just before they are deleted, so one
+/// left behind by a crash can be recognised.
+pub const REMOVING: &str = ".moult-removing-";
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
@@ -55,6 +76,7 @@ pub struct Item {
     pub path: Option<PathBuf>,
     pub bytes: u64,
     pub safety: Safety,
+    pub clean: Clean,
     /// Why it has this label, or how it comes back.
     pub note: String,
     /// The tool's own way of cleaning it, where there is one.
@@ -92,6 +114,16 @@ impl Progress {
     }
 }
 
+/// Whether an item found earlier would still get the same label now.
+pub fn still_valid(item: &Item) -> bool {
+    let Some(path) = &item.path else { return false };
+    match item.area {
+        Area::Build => projects::label_now(path) == Some(item.safety),
+        Area::Cache => caches::label_now(item) == Some(item.safety),
+        Area::Docker => false,
+    }
+}
+
 /// Runs a whole scan, calling `emit` from several threads as things are found.
 pub fn scan(roots: &[PathBuf], progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
     // Folder walks recurse, so give the threads room for deep trees.
@@ -110,7 +142,7 @@ pub fn scan(roots: &[PathBuf], progress: &Progress, emit: &(dyn Fn(Event) + Sync
 }
 
 /// A command that never opens a console window.
-fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
+pub fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut c = Command::new(program);
     c.stdin(std::process::Stdio::null());
     #[cfg(windows)]

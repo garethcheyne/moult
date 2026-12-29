@@ -9,7 +9,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{quiet, Area, Event, Item, Safety};
+use crate::{quiet, Area, Clean, Event, Item, Safety};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -161,6 +161,7 @@ fn item(group: &str, name: &str, bytes: u64, safety: Safety, note: &str) -> Item
         path: None,
         bytes,
         safety,
+        clean: Clean::No,
         note: note.into(),
         command: None,
         last_active: None,

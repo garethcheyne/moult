@@ -3,7 +3,7 @@ import { ago, canAdd, easy, gains, onDrive, size, tree, type Docker, type Item }
 
 const GB = 2 ** 30
 const item = (o: Partial<Item>): Item => ({
-  id: Math.random().toString(), area: 'build', group: '.next', name: 'x', path: 'C:\\x', bytes: GB, safety: 'rebuild',
+  id: Math.random().toString(), area: 'build', group: '.next', name: 'x', path: 'C:\\x', bytes: GB, safety: 'rebuild', clean: 'folder',
   note: '', command: null, lastActive: null, shared: false, unreadable: 0, ...o,
 })
 const docker: Docker = { state: 'ready', diskPath: 'D:\\docker.vhdx', diskBytes: 9, usedBytes: 1 }
@@ -18,9 +18,9 @@ test('docker space is kept apart from drive space', () => {
   expect(gains([item({ area: 'docker', path: null }), item({})])).toEqual({ drive: GB, docker: GB })
 })
 
-test('data is never bulk-added; compact and keep cannot be added', () => {
+test('only items Moult can clean are added, and data never in bulk', () => {
   expect(easy(item({ safety: 'data' }))).toBe(false)
-  expect(['data', 'keep', 'compact'].map((s) => canAdd(item({ safety: s as Item['safety'] })))).toEqual([true, false, false])
+  expect([canAdd(item({})), canAdd(item({ clean: 'no' }))]).toEqual([true, false])
 })
 
 test('docker items belong to the drive with its virtual disk', () => {

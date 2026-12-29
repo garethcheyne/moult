@@ -6,19 +6,20 @@ shows what is safe to delete and what it costs to get back.
 ## Status (2026-12-30)
 
 - The owner agreed to the name Moult and said to start building.
-- **Working: a read-only desktop app** that scans build folders, package caches and
-  Docker. There is no delete code anywhere yet; the basket only lists and copies.
-- Next: cleaning for local caches and Docker, including the guided compact. Then SSH.
-- Git repository created; nothing committed yet.
+- **Working:** a desktop app that scans build folders, package caches and Docker, and
+  cleans build folders and caches. Docker is view only.
+- Next: Docker cleaning and the guided compact. Then SSH.
+- Private GitHub repository: garethcheyne/moult.
 
 ## Files
 
 - `crates/moult-scan/`: the scanner. Only reads. `projects.rs` holds the build folder
   rules, `caches.rs` the cache locations, `docker.rs` Docker and its virtual disk.
+- `crates/moult-clean/`: the only code that deletes. Keep it that way.
 - `src-tauri/`: the window and its commands. Settings: `settings.json` in the app's
   config folder (`%APPDATA%\local.moult.desktop`).
 - `src/`: the React interface. `model.ts` holds the sums, `Sunburst.tsx` the map.
-- `design/mockup.html`: the original mockup, with SSH and cleaning flows not built yet.
+- `design/mockup.html`: the original mockup, with an SSH flow not built yet.
   Online copy: https://claude.ai/artifact/VUcrtMhxGWSLhMMrHatzAX
 - `design/logo/`: the logo. The shell is hard to see at 16 px, so the taskbar needs a
   simpler version.
@@ -26,7 +27,7 @@ shows what is safe to delete and what it costs to get back.
 ## Commands
 
 - `pnpm tauri dev`: run it. `pnpm tauri build`: installer.
-- `cargo test -p moult-scan`, `pnpm test`, `cargo clippy --workspace --all-targets`.
+- `cargo test --workspace`, `pnpm test`, `cargo clippy --workspace --all-targets`.
 - `cargo run -p moult-scan --example report`: the scan as text, without the window.
 
 ## Rules the code keeps
@@ -37,6 +38,11 @@ shows what is safe to delete and what it costs to get back.
 - Committed files, or a common name such as `build` that Git doesn't ignore, always mean
   "Check first". Volumes are never added in bulk.
 - Docker is never started by a scan.
+- The page sends item IDs, never paths. Each item is labelled again just before removal.
+- A folder is renamed before deletion, which Windows refuses while files in it are open.
+- "Check first" items are never deleted by Moult; the user does it by hand. The one
+  exception is `pnpm store prune`, which keeps everything still in use.
+- Never test cleaning on the owner's real folders. Use temporary ones.
 
 ## What the owner asked for
 

@@ -10,12 +10,15 @@ export type Item = {
   path: string | null
   bytes: number
   safety: Safety
+  /** How Moult may remove it. `no`: it can’t. */
+  clean: 'no' | 'folder' | 'command' | 'commandOnly' | 'oldTemp'
   note: string
   command: string | null
   lastActive: number | null
   shared: boolean
   unreadable: number
 }
+export type Outcome = { id: string; status: 'cleaned' | 'partly' | 'skipped'; freed: number; reason: string | null }
 export type Drive = { name: string; total: number; free: number }
 export type Docker = {
   state: 'notInstalled' | 'notRunning' | 'ready'
@@ -59,7 +62,7 @@ export function ago(ms: number, now = Date.now()): string {
 export const counted = (i: Item) => (i.shared ? 0 : i.bytes)
 /** Can go in bulk. Anything else needs a decision about that one item. */
 export const easy = (i: Item) => (i.safety === 'rebuild' || i.safety === 'download') && !i.shared
-export const canAdd = (i: Item) => i.safety !== 'keep' && i.safety !== 'compact'
+export const canAdd = (i: Item) => i.clean !== 'no'
 export const total = (items: Item[]) => items.reduce((n, i) => n + counted(i), 0)
 
 /** Space freed on the drive, and space freed only inside Docker's virtual disk. */

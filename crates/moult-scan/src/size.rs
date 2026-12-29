@@ -16,7 +16,7 @@ pub struct Size {
 }
 
 impl Size {
-    pub fn add(self, o: Size) -> Size {
+    pub fn plus(self, o: Size) -> Size {
         Size {
             bytes: self.bytes + o.bytes,
             files: self.files + o.files,
@@ -76,7 +76,7 @@ pub fn dir(path: &Path, progress: &Progress) -> Size {
             total.newest = total.newest.max(m.modified().map_or(0, millis));
             subs.push(e.unwrap().path());
         } else {
-            total = total.add(file(&m));
+            total = total.plus(file(&m));
         }
     }
     progress.files.fetch_add(total.files, Ordering::Relaxed);

@@ -82,8 +82,8 @@ pub fn dir(path: &Path, progress: &Progress) -> Size {
     progress.files.fetch_add(total.files, Ordering::Relaxed);
     subs.par_iter()
         .map(|p| dir(p, progress))
-        .reduce(Size::default, Size::add)
-        .add(total)
+        .reduce(Size::default, Size::plus)
+        .plus(total)
 }
 
 /// How many names a file has. More than one means it is hard-linked.

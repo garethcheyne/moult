@@ -1,0 +1,371 @@
+//! Docker storage, from Docker's own reports. Never starts Docker.
+
+use std::{
+    env, fs,
+    path::PathBuf,
+    process::Command,
+    time::{Duration, Instant},
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{quiet, Area, Event, Item, Safety};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum State {
+    NotInstalled,
+    NotRunning,
+    Ready,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerReport {
+    pub state: State,
+    /// Docker Desktop's virtual disk, if found.
+    pub disk_path: Option<PathBuf>,
+    /// What that disk takes up in Windows.
+    pub disk_bytes: Option<u64>,
+    /// What the files inside it add up to.
+    pub used_bytes: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Usage {
+    #[serde(default)]
+    images: Vec<Image>,
+    #[serde(default)]
+    containers: Vec<Container>,
+    #[serde(default)]
+    volumes: Vec<Volume>,
+    #[serde(default)]
+    build_cache: Vec<BuildCache>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Image {
+    containers: String,
+    #[serde(rename = "ID")]
+    id: String,
+    repository: String,
+    tag: String,
+    unique_size: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Container {
+    size: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Volume {
+    name: String,
+    links: String,
+    size: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct BuildCache {
+    size: String,
+    in_use: String,
+    shared: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Summary {
+    #[serde(rename = "Type")]
+    kind: String,
+    size: String,
+}
+
+pub fn scan(emit: &(dyn Fn(Event) + Sync)) -> DockerReport {
+    let disk = virtual_disk();
+    let mut report = DockerReport {
+        state: State::NotInstalled,
+        disk_bytes: disk.as_ref().map(|d| d.1),
+        disk_path: disk.map(|d| d.0),
+        used_bytes: None,
+    };
+    // `info` succeeds only if the engine answers.
+    let mut info = quiet("docker");
+    info.args(["info", "--format", "{{.OperatingSystem}}"]);
+    let desktop = match output(info, 20) {
+        Run::Missing => return report,
+        Run::Failed => {
+            report.state = State::NotRunning;
+            return report;
+        }
+        Run::Ok(os) => os.trim() == "Docker Desktop",
+    };
+    report.state = State::Ready;
+    if !desktop {
+        // Another engine, maybe on another computer: this PC's disk isn't its disk.
+        report.disk_bytes = None;
+        report.disk_path = None;
+    }
+
+    let df = |args: &[&str]| {
+        let mut c = quiet("docker");
+        c.args(["system", "df"]).args(args).args(["--format", "{{json .}}"]);
+        match output(c, 120) {
+            Run::Ok(s) => s,
+            _ => String::new(),
+        }
+    };
+    let (detail, summary, used) = std::thread::scope(|s| {
+        let detail = s.spawn(|| df(&["-v"]));
+        let used = s.spawn(|| {
+            if desktop && report.disk_bytes.is_some() {
+                used_inside()
+            } else {
+                None
+            }
+        });
+        let summary = df(&[]);
+        (detail.join().unwrap_or_default(), summary, used.join().ok().flatten())
+    });
+    report.used_bytes = used;
+    let images_total = summary
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Summary>(l).ok())
+        .find(|s| s.kind == "Images")
+        .map_or(0, |s| bytes(&s.size));
+    if let Ok(u) = serde_json::from_str::<Usage>(&detail) {
+        items(&u, images_total).into_iter().for_each(|i| emit(Event::Item(i)));
+    }
+    if let (Some(disk), Some(used), Some(path)) = (report.disk_bytes, used, &report.disk_path) {
+        let gap = disk.saturating_sub(used);
+        if gap > 0 {
+            let mut i = item(
+                "Virtual disk",
+                "Trapped free space",
+                gap,
+                Safety::Compact,
+                "Compacting returns it to Windows",
+            );
+            i.path = Some(path.clone());
+            emit(Event::Item(i));
+        }
+    }
+    report
+}
+
+fn item(group: &str, name: &str, bytes: u64, safety: Safety, note: &str) -> Item {
+    Item {
+        id: format!("docker|{group}|{name}"),
+        area: Area::Docker,
+        group: group.into(),
+        name: name.into(),
+        path: None,
+        bytes,
+        safety,
+        note: note.into(),
+        command: None,
+        last_active: None,
+        shared: false,
+        unreadable: 0,
+    }
+}
+
+fn items(u: &Usage, images_total: u64) -> Vec<Item> {
+    let mut out = Vec::new();
+    // Images share layers, so an unused image frees only its unique part.
+    let mut unused = 0;
+    for i in u.images.iter().filter(|i| i.containers == "0") {
+        let size = bytes(&i.unique_size);
+        unused += size;
+        let short = i.id.trim_start_matches("sha256:").get(..12).unwrap_or(&i.id);
+        let untagged = i.repository == "<none>";
+        let name = if untagged {
+            format!("Untagged {short}")
+        } else {
+            format!("{}:{}", i.repository, i.tag)
+        };
+        let (safety, note) = if untagged {
+            (Safety::Rebuild, "Left over from an earlier build")
+        } else {
+            (Safety::Data, "Pull it again, or rebuild it if you made it")
+        };
+        let mut it = item("Unused images", &name, size, safety, note);
+        it.command = Some(format!(
+            "docker image rm {}",
+            if untagged { short.to_string() } else { name }
+        ));
+        out.push(it);
+    }
+    out.push(item(
+        "In use",
+        "Images",
+        images_total.saturating_sub(unused),
+        Safety::Keep,
+        "Used by containers",
+    ));
+    let containers = u.containers.iter().map(|c| bytes(&c.size)).sum();
+    out.push(item(
+        "In use",
+        "Containers",
+        containers,
+        Safety::Keep,
+        "Files written by containers",
+    ));
+    let used = u
+        .volumes
+        .iter()
+        .filter(|v| v.links != "0")
+        .map(|v| bytes(&v.size))
+        .sum();
+    out.push(item("In use", "Volumes", used, Safety::Keep, "Used by containers"));
+    for v in u.volumes.iter().filter(|v| v.links == "0") {
+        let mut it = item(
+            "Unused volumes",
+            &v.name,
+            bytes(&v.size),
+            Safety::Data,
+            "May hold a database",
+        );
+        it.command = Some(format!("docker volume rm {}", v.name));
+        out.push(it);
+    }
+    // Shared entries are also counted as image layers.
+    let cache = u
+        .build_cache
+        .iter()
+        .filter(|b| b.in_use == "false" && b.shared == "false")
+        .map(|b| bytes(&b.size))
+        .sum();
+    let mut it = item(
+        "Build cache",
+        "Build cache",
+        cache,
+        Safety::Rebuild,
+        "Next image build is slower",
+    );
+    it.command = Some("docker builder prune --all".into());
+    out.push(it);
+    out.retain(|i| i.bytes > 0);
+    out
+}
+
+/// Reads Docker's sizes, such as `2.09GB` or `237MB (virtual 1.2GB)`. Units are decimal.
+fn bytes(s: &str) -> u64 {
+    let s = s.split_whitespace().next().unwrap_or("");
+    let split = s.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(s.len());
+    let unit = match s[split..].to_ascii_lowercase().as_str() {
+        "" | "b" => 1.0,
+        "kb" => 1e3,
+        "mb" => 1e6,
+        "gb" => 1e9,
+        "tb" => 1e12,
+        _ => return 0,
+    };
+    (s[..split].parse::<f64>().unwrap_or(0.0) * unit).max(0.0) as u64
+}
+
+fn virtual_disk() -> Option<(PathBuf, u64)> {
+    let mut dirs = Vec::new();
+    if let Some(roaming) = env::var_os("APPDATA") {
+        let settings = PathBuf::from(roaming).join(r"Docker\settings-store.json");
+        let custom = fs::read_to_string(settings)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|v| Some(PathBuf::from(v.get("CustomWslDistroDir")?.as_str()?)));
+        dirs.extend(custom);
+    }
+    dirs.push(PathBuf::from(env::var_os("LOCALAPPDATA")?).join(r"Docker\wsl"));
+    dirs.iter()
+        .flat_map(|d| [r"disk\docker_data.vhdx", r"data\ext4.vhdx"].map(|f| d.join(f)))
+        .find_map(|p| fs::metadata(&p).ok().map(|m| (p, m.len())))
+}
+
+/// Bytes in use inside the virtual disk. Only called while Docker is running.
+fn used_inside() -> Option<u64> {
+    let mut c = quiet("wsl.exe");
+    c.args(["-d", "docker-desktop", "-e", "df", "-k", "/mnt/docker-desktop-disk"]);
+    match output(c, 20) {
+        Run::Ok(s) => df_used(&s),
+        _ => None,
+    }
+}
+
+fn df_used(s: &str) -> Option<u64> {
+    let line = s.lines().find(|l| l.trim_end().ends_with("/mnt/docker-desktop-disk"))?;
+    Some(line.split_whitespace().nth(2)?.parse::<u64>().ok()? * 1024)
+}
+
+enum Run {
+    Missing,
+    Failed,
+    Ok(String),
+}
+
+/// Runs a command, giving up after `secs` so a hung engine can't hang the scan.
+fn output(mut c: Command, secs: u64) -> Run {
+    use std::{io::Read, process::Stdio};
+    let mut child = match c.stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+        Ok(c) => c,
+        Err(_) => return Run::Missing,
+    };
+    let mut pipe = child.stdout.take().expect("stdout is piped");
+    let reader = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        pipe.read_to_end(&mut b).map(|_| b).unwrap_or_default()
+    });
+    let end = Instant::now() + Duration::from_secs(secs);
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) if s.success() => {
+                return Run::Ok(String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned())
+            }
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(25)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Run::Failed;
+            }
+            _ => return Run::Failed,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(bytes("2.5GB"), 2_500_000_000);
+        assert_eq!(bytes("914B"), 914);
+        assert_eq!(bytes("0B"), 0);
+        assert_eq!(bytes("237MB (virtual 1.2GB)"), 237_000_000);
+        assert_eq!(bytes("1.5kB"), 1500);
+        assert_eq!(bytes("N/A"), 0);
+    }
+
+    #[test]
+    fn df_line() {
+        let s = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/sdd 1055762868 64266628 937792768 6% /mnt/docker-desktop-disk\n";
+        assert_eq!(df_used(s), Some(64266628 * 1024));
+    }
+
+    #[test]
+    fn unused_volumes_are_always_the_users_data() {
+        let u: Usage = serde_json::from_str(
+            r#"{"Images":[{"Containers":"0","ID":"sha256:0123456789abcdef","Repository":"<none>","Tag":"<none>","UniqueSize":"1GB"}],
+                "Containers":[],"BuildCache":[{"Size":"2GB","InUse":"false","Shared":"true"}],
+                "Volumes":[{"Name":"db","Links":"0","Size":"3GB"},{"Name":"live","Links":"1","Size":"4GB"}]}"#,
+        )
+        .unwrap();
+        let v = items(&u, 5_000_000_000);
+        let get = |n: &str| v.iter().find(|i| i.name == n).unwrap();
+        assert_eq!(get("db").safety, Safety::Data);
+        assert_eq!(
+            (get("Volumes").safety, get("Volumes").bytes),
+            (Safety::Keep, 4_000_000_000)
+        );
+        assert_eq!(get("Images").bytes, 4_000_000_000);
+        assert_eq!(get("Untagged 0123456789ab").safety, Safety::Rebuild);
+        assert!(!v.iter().any(|i| i.group == "Build cache"));
+    }
+}

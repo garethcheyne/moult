@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Moult app mockup</title>
+<meta name="claude:search" content="Clickable mockup of Moult, a Windows disk space app for developers, with its logo. Zoom into a sunburst map of a drive, browse developer caches and Docker storage, collect items in a clean-up basket, and walk through adding a server over SSH. Deep teal with coral, sand and aqua. Similar to WizTree or DaisyDisk.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=Hanken+Grotesk:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#0b2f3a;--pan:#113e4b;--up:#1a4f5e;--line:#2a6372;--ink:#eef7f5;--dim:#a9cbd0;--c0:#86e3d3;--c1:#e5ac45;--c2:#ff7461;--c3:#3f7180}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);color-scheme:dark;font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num,.brand{font-family:"Familjen Grotesk","Hanken Grotesk",sans-serif;line-height:1.1;margin:0}
+h1{font-size:32px}h2{font-size:24px}p{margin:0}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border:0;border-radius:10px;background:var(--up);padding:8px 16px;cursor:pointer}
+button:hover{background:var(--line)}button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.go{background:var(--c2);color:#2b0803;font-weight:600}.go:hover{background:#ff8d7d}
+.plain{background:none}
+input[type=text],input[type=search],input[type=password]{width:100%;min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--c0);flex:none}
+label.ck{display:flex;gap:10px;align-items:center;min-height:44px}
+.dim{color:var(--dim)}small{font-size:14px}
+#app{display:grid;grid-template-columns:232px minmax(0,1fr);grid-template-rows:1fr auto;min-height:min(100vh,900px)}
+#side{background:#08252e;padding:18px 14px;display:flex;flex-direction:column;gap:6px}
+.brand{display:flex;align-items:center;gap:10px;font-size:25px;font-weight:700;padding:0 6px 16px}
+.brand svg{width:36px}
+#side h3{font:500 14px "Hanken Grotesk",sans-serif;color:var(--dim);padding:12px 8px 2px}
+.mach{text-align:left;background:none;padding:10px;display:grid;gap:4px;width:100%}
+.mach[aria-pressed=true]{background:var(--pan)}
+.mach b{font-weight:600}.gauge{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.gauge i{display:block;height:100%;background:var(--ink)}
+main{padding:20px 28px 24px;display:flex;flex-direction:column;gap:18px}
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.tabs{display:flex;gap:4px;background:#08252e;border-radius:12px;padding:4px}
+.tabs button{background:none}.tabs [aria-pressed=true]{background:var(--up);font-weight:600}
+#body{flex:1}
+.map{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,1fr);gap:28px;align-items:center}
+#sun{overflow:visible;width:100%;max-width:620px;display:block;margin:auto;filter:drop-shadow(0 18px 40px #04181f)}
+#sun path.a{cursor:pointer}#sun path.a:hover{filter:brightness(1.13)}
+#sun text{font:600 16px "Hanken Grotesk",sans-serif;pointer-events:none}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px;flex:none}
+.d1{border-radius:2px}.d2{border-radius:2px;transform:rotate(45deg)}
+.crumb{display:flex;flex-wrap:wrap;gap:2px;align-items:center}.crumb button{padding:4px 8px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 76px 92px;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid #1d5160}
+.row .nm{text-align:left;background:none;padding:0;border-radius:4px;display:block;min-height:0;font-weight:600}
+button.nm:hover{text-decoration:underline}
+.row .num{text-align:right;font-size:18px;font-weight:600}
+.row .add{padding:6px 8px}.row .in{background:var(--c0);color:#06262b;font-weight:600}
+.meta{display:flex;align-items:center;color:var(--dim);font-size:14px}
+.group{margin-top:26px}.group header{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}
+.disk{display:flex;height:84px;border-radius:14px;overflow:hidden;gap:3px;margin:16px 0 10px}
+.disk i{display:block}
+.note{background:var(--pan);border-radius:12px;padding:14px 16px}
+#basket{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;background:var(--ink);color:#0b2f3a;padding:12px 28px;grid-column:1/-1;z-index:2}
+#basket .num{font-size:26px;font-weight:700}
+#basket .plain{color:#0b2f3a}#basket .plain:hover{background:#d3e5e3}#basket .go{background:#c9341f;color:#fff}
+dialog{border:0;border-radius:18px;background:var(--pan);color:var(--ink);width:min(560px,calc(100vw - 24px));max-height:88vh;padding:26px;overflow:auto}
+dialog::backdrop{background:#04181fcc}
+dialog>div{display:grid;gap:16px}
+.act{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+code{font:14px/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:10px}.steps li{display:flex;gap:10px;align-items:center}
+.steps svg{flex:none}
+#logo{background:var(--c2);color:#08252e;padding:clamp(32px,5vw,64px) max(5vw,16px)}
+#logo>div{max-width:1180px;margin:auto;display:grid;grid-template-columns:1.1fr 1fr;gap:40px;align-items:center}
+.hero{background:var(--bg);border-radius:28px;display:flex;align-items:center;justify-content:center;gap:4%;padding:14% 6%;color:var(--ink)}
+.hero svg{width:34%}.hero span{font:700 clamp(44px,7vw,92px)/1 "Familjen Grotesk",sans-serif;letter-spacing:-.03em}
+.sizes{display:flex;gap:22px;align-items:end;margin-top:26px;flex-wrap:wrap}
+#logo p{max-width:52ch;margin-top:14px}
+[hidden]{display:none!important}
+@media(max-width:1000px){.map{grid-template-columns:minmax(0,1fr)}#sun{max-width:480px}}
+@media(max-width:760px){#app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto}#side{flex-direction:row;overflow-x:auto;align-items:center}#side h3{display:none}.brand{padding:0 6px;flex:none}.mach{min-width:136px}#side>.plain{flex:none}main{padding:16px}#basket{padding:12px 16px}#logo>div{grid-template-columns:minmax(0,1fr)}.tabs button{padding:8px 11px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="m" viewBox="0 0 64 64"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 54V41a10.25 10.25 0 0 1 20.5 0V54M32 41a10.25 10.25 0 0 1 20.5 0V54" stroke="var(--m1,#ff7461)" stroke-width="9"/><path d="M4.5 36A17.5 17.5 0 0 1 32 24.5A17.5 17.5 0 0 1 59.5 36" stroke="var(--m2,#eef7f5)" stroke-width="4.5" transform="rotate(13 59.5 36)"/></g></symbol></svg>
+<div id="app">
+<nav id="side" aria-label="Drives and servers"><div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#m"/></svg>Moult</div><div id="machs" style="display:contents"></div><button class="plain" id="addsrv">+ Add a server</button></nav>
+<main><div class="top"><div><h1 id="title"></h1><p class="dim" id="sub"></p></div><div class="tabs" id="tabs"></div></div><div id="body"></div>
+<small class="dim">Mockup: nothing here touches your files. On C:, the Docker, build folder and cache totals were measured on your PC. Project names, dates, other C: sizes and both servers are samples.</small></main>
+<div id="basket" role="status"></div></div>
+<section id="logo"><div><div class="hero"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#m"/></svg><span>Moult</span></div>
+<div><h2 style="font-size:36px">The logo is a shell coming off</h2><p>The coral arches are an M, and also a crab in its new shell. The pale curve is the old shell lifting away, which is what the app does to your drive.</p>
+<div class="sizes" id="sizes"></div></div></div></section>
+<dialog id="dlg" aria-labelledby="dt"><div id="dc"></div></dialog>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const S=['Rebuilds itself','Needs a download','Your data','Leave alone'],calm=matchMedia('(prefers-reduced-motion:reduce)');
+const L=(n,g,s,r='')=>({n,g,s,r}),G=(n,c,k)=>({n,c,k});
+const pc=()=>G('C:',[
+ G('Docker',[L('Trapped free space',97.3,0,'Compact the virtual disk'),L('Images in use',38.1,3,'Used by containers'),L('Unused volumes',9.4,2,'May hold databases'),L('Build cache',7.4,0,'Next build is slower'),L('Volumes in use',3.7,3,'Used by containers'),L('Unused images',2.5,1,'Pull again if needed'),L('Containers',.6,3,'Container files')],'docker'),
+ G('Build folders',[
+  G('.next',[L('storefront',18.4,0,'5 months ago, next build'),L('customer-portal',12.1,0,'3 weeks ago, next build'),L('docs-site',9.7,0,'8 months ago, next build'),L('24 more folders',25.8,0,'Mixed dates')]),
+  G('target',[L('media-client',14.2,0,'2 days ago, cargo build'),L('sensor',11.6,0,'2 weeks ago, cargo build'),L('vault',7.3,0,'4 months ago, cargo build'),L('5 more folders',4.8,0,'Mixed dates')]),
+  G('node_modules',[L('storefront packages',4.1,1,'5 months ago, pnpm install'),L('portal packages',3.2,1,'3 weeks ago, pnpm install'),L('245 more folders',28.3,1,'Mixed dates')]),
+  G('Other build output',[L('.turbo',4.6,0,'24 folders'),L('build',3.7,0,'71 folders'),L('.venv',1.1,1,'13 folders, pip install')])],'dev'),
+ G('Package caches',[L('pnpm store',10,1,'pnpm store prune'),L('Playwright browsers',8.1,1,'playwright install'),L('Temp',7.7,0,'Skips files in use'),L('Gradle',5.9,1,'Downloads on next build'),L('Tool cache',3.1,1,'The .cache folder'),L('npm',3.1,1,'npm cache clean'),L('Go, Cargo, NuGet, uv',6.2,1,'Downloads on next build')],'dev'),
+ G('Personal files',[L('Documents and photos',171,3,'Personal'),L('Downloads',46,2,'Goes to the Recycle Bin'),L('OneDrive',34,3,'Synced')]),
+ G('Windows and apps',[L('Programs',121,3,'Uninstall from Settings'),L('Windows',84,3,'System'),L('Page and sleep files',63,3,'System')])]);
+const srv=(n,k=1)=>G(n,[G('Docker',[L('Images in use',61*k,3,'Used by containers'),L('Unused images',34*k,1,'Pull again if needed'),L('Container logs',22*k,0,'Trim to the last 50 MB'),L('Build cache',18*k,0,'Next build is slower'),L('Unused volumes',7*k,2,'May hold databases')],'docker'),
+ G('System',[L('Debian',9*k,3,'System'),L('System journal',6*k,0,'Keep the last 7 days'),L('apt cache',3*k,1,'apt clean'),L('Old kernels',2*k,1,'apt autoremove')]),G('Home folders',[L('Scripts and files',16*k,3,'Personal'),L('go-build cache',5*k,0,'Next build is slower')],'dev')]);
+let M,cur,view,focus,dom,sel,q='',old=false,busy=0;
+const leaves=n=>n.c?n.c.flatMap(leaves):n.g?[n]:[],sum=a=>a.reduce((t,n)=>t+n.g,0),size=n=>sum(leaves(n)),safe=n=>leaves(n).filter(x=>x.s<2);
+const f=g=>(g>=100?Math.round(g):g.toFixed(1))+' GB';
+const mk=(id,name,sub,total,t,server)=>({id,name,sub,total,t,server,rw:!server,free(){return this.total-size(this.t)}});
+const kind=n=>{if(!n.c)return n.s;const t=[0,0,0,0];leaves(n).forEach(x=>t[x.s]+=x.g);return t.indexOf(Math.max(...t))};
+const lay=()=>{const go=(n,a,b,d,p)=>{n.a=a;n.b=b;n.d=d;n.p=p;const t=size(n)||1;let x=a;(n.c||[]).filter(c=>size(c)).sort((u,v)=>size(v)-size(u)).forEach(c=>{const w=(b-a)*size(c)/t;go(c,x,x+w,d+1,n);x+=w})};go(cur.t,0,1,0,null)};
+const reset=()=>{M=[mk('c','This PC, C:','930 GB drive',930,pc()),mk('s1','docker-host','Sample server, SSH',240,srv('docker-host'),1),mk('s2','media-server','Sample server, SSH',120,srv('media-server',.45),1)];sel=new Set();pick(M[0],'map')};
+const pick=(m,v)=>{cur=m;view=v||view;sel.clear();focus=m.t;lay();dom={a:0,b:1,d:0};draw()};
+const dot=s=>`<i class="dot d${s}" style="background:var(--c${s})"></i>`;
+const row=n=>{const sf=n.c?safe(n):[n],inn=sf.length&&sf.every(x=>sel.has(x)),no=n.c?!sf.length:n.s==3;ids.push(n);const i=ids.length-1;
+ return `<div class="row"><div>${n.c?`<button class="nm" data-z="${i}">${esc(n.n)}</button>`:`<span class="nm">${esc(n.n)}</span>`}<span class="meta">${dot(kind(n))}${n.c?(sf.length?f(sum(sf))+' can go':(leaves(n).some(x=>x.s==2)?'Some to check by hand':'Nothing to clean')):esc(n.r||S[n.s])}</span></div><span class="num">${f(size(n))}</span>${no?'<small class="dim" style="text-align:center">Keep</small>':`<button class="add ${inn?'in':''}" data-t="${i}" aria-pressed="${!!inn}" aria-label="${inn?'Remove':'Add'} ${esc(n.n)}">${inn?'Added':'Add'}</button>`}</div>`};
+let ids=[];
+const by=(a,b)=>size(b)-size(a),kids=n=>(n.c||[]).filter(c=>size(c)).sort(by),key=()=>`<div class="key">${S.map((s,i)=>`<span>${dot(i)}${s}</span>`).join('')}</div>`;
+const draw=()=>{ids=[];
+ $('machs').innerHTML='<h3>Drives</h3>'+M.map((m,i)=>(i==1?'<h3>Servers</h3>':'')+`<button class="mach" data-m="${i}" aria-pressed="${m==cur}"><b>${esc(m.name)}</b><span class="gauge"><i style="width:${100-100*m.free()/m.total}%"></i></span><small class="dim">${f(m.free())} free</small></button>`).join('');
+ $('title').textContent=cur.name;$('sub').textContent=`${f(cur.free())} free of ${cur.total} GB`+(cur.server?(cur.rw?', cleaning allowed':', read-only'):'');
+ $('tabs').innerHTML=[['map','Map'],['dev','Dev caches'],['docker','Docker']].map(([k,t])=>`<button data-v="${k}" aria-pressed="${view==k}">${t}</button>`).join('');
+ const top=k=>cur.t.c.filter(c=>c.k==k);let h='';
+ if(view=='map'){const cr=[];for(let n=focus;n;n=n.p)cr.unshift(n);
+  h=`<div class="map"><div><svg id="sun" viewBox="0 0 640 640" role="img" aria-label="Map of ${esc(focus.n)}. The list beside it shows the same items."></svg></div><div><div class="crumb" ${focus.p?"":"hidden"}>${cr.map((n,i)=>{ids.push(n);return (i?'<span class="dim">/</span>':'')+`<button class="plain" data-z="${ids.length-1}">${esc(n.n)}</button>`}).join('')}</div>${kids(focus).map(row).join('')||'<p class="note">Nothing left here. Go back up to keep exploring.</p>'}<div style="margin-top:16px">${key()}</div></div></div>`}
+ if(view=='dev'){const gs=top('dev').flatMap(g=>g.c.some(c=>c.c)?g.c:[g]);
+  h=`<div class="top"><input type="search" id="q" aria-label="Search caches" placeholder="Search projects and caches" value="${esc(q)}" style="max-width:340px"><label class="ck"><input type="checkbox" id="old" ${old?'checked':''}>Unused for 3 months or more</label>${key()}</div>`;
+  const out=gs.map(g=>{const r=kids(g).filter(n=>(g.n+n.n+n.r).toLowerCase().includes(q.toLowerCase())&&(!old||/^([3-9]|1\d) months/.test(n.r)));if(!r.length)return'';ids.push(g);return `<section class="group"><header><h2>${esc(g.n)}</h2><button data-t="${ids.length-1}">${safe(g).length&&safe(g).every(x=>sel.has(x))?'Remove all':'Add all, '+f(sum(safe(g)))}</button></header>${r.map(row).join('')}</section>`}).join('');h+=out||'<p class="note group">No caches match. Clear the search or the filter.</p>'}
+ if(view=='docker'){const d=top('docker')[0],k=kids(d),tr=k.find(n=>/^Trapped/.test(n.n));
+  h=`<h2>${tr?`Docker is holding ${f(tr.g)} it isn’t using`:cur.server?`${f(sum(safe(d)))} of Docker storage can go`:'Docker’s disk is compact'}</h2><div class="disk" aria-hidden="true">${k.map(n=>`<i style="flex:${n.g};background:var(--c${n.s})"></i>`).join('')}</div>${key()}${tr?'<p class="note" style="margin-top:16px">The virtual disk grew to 159 GB and doesn’t shrink by itself. Compacting gives the free space back to Windows. Docker Desktop stops while it runs.</p>':''}<div style="margin-top:12px">${k.map(row).join('')}</div>`}
+ $('body').innerHTML=h;if(view=='map')sun();bask()};
+const bask=()=>{const a=[...sel];$('basket').innerHTML=(a.length?`<span><span class="num">${f(sum(a))}</span> in your basket, ${a.length} item${a.length>1?'s':''}</span><span class="act"><button class="plain" data-x="clear">Empty basket</button><button class="go" data-x="review">Review and clean</button></span>`:`<span><span class="num">${f(sum(safe(cur.t)))}</span> can be reclaimed on ${esc(cur.name)}</span><span class="act"><button class="plain" data-x="reset">Reset mockup</button><button class="go" data-x="all" ${safe(cur.t).length?'':'disabled'}>Add everything that rebuilds</button></span>`)};
+const sun=(peel=0)=>{const el=$('sun');if(!el)return;const R=[128,206,262,304],T=Math.PI*2,rad=y=>{y=Math.max(0,Math.min(3,y));const i=Math.min(2,Math.floor(y));return R[i]+(R[i+1]-R[i])*(y-i)};let o='',tx='',id=0;sunN=[];
+ const P=(r,t)=>[(320+r*Math.sin(t)).toFixed(2),(320-r*Math.cos(t)).toFixed(2)];
+ const go=n=>{const y=n.d-dom.d-1;if(n.d>0&&size(n)){const w=dom.b-dom.a,a=Math.max(0,(n.a-dom.a)/w)*T,b=Math.min(1,(n.b-dom.a)/w)*T,r0=rad(y),r1=rad(y+1)-3;
+  if(b-a>.006&&r1>r0+1&&y<3&&y>-1){const e=Math.min(b-.008,a+T-.012),l=e-a>Math.PI?1:0,k=kind(n),s=safe(n),on=s.length&&s.every(x=>sel.has(x))||sel.has(n),m=(a+e)/2,pe=peel&&on?peel:0;sunN.push(n);
+   o+=`<path class="a" data-s="${sunN.length-1}" d="M${P(r0,a)}A${r0} ${r0} 0 ${l} 1 ${P(r0,e)}L${P(r1,e)}A${r1} ${r1} 0 ${l} 0 ${P(r1,a)}Z" fill="var(--c${k})" fill-opacity="${(1-y*.17)*(1-pe)}" ${on?'stroke="#eef7f5" stroke-width="4"':''} stroke-opacity="${1-pe}" transform="translate(${(90*pe*Math.sin(m)).toFixed(1)} ${(-90*pe*Math.cos(m)).toFixed(1)}) rotate(${(12*pe).toFixed(1)} 320 320)"><title>${esc(n.n)}, ${f(size(n))}</title></path>`;
+   const fl=m>T/4&&m<T*3/4,mr=(r0+r1)/2+(fl?6:-6);if(!pe&&(e-a)*mr>n.n.length*9+14){id++;const p=fl?[e,a,0]:[a,e,1];tx+=`<path id="tp${id}" d="M${P(mr,p[0])}A${mr} ${mr} 0 ${l} ${p[2]} ${P(mr,p[1])}" fill="none"/><text fill="${k==3?'#eef7f5':'#06262b'}" text-anchor="middle"><textPath href="#tp${id}" startOffset="50%">${esc(n.n)}</textPath></text>`}}}
+  (n.c||[]).forEach(go)};go(cur.t);
+ const g=sum(safe(focus)),nm=focus.p?'Back to '+focus.p.n:'';
+ el.innerHTML=o+tx+`<g data-up="1" style="cursor:${focus.p?'pointer':'default'}"><circle cx="320" cy="320" r="120" fill="#08252e"/><text x="320" y="286" text-anchor="middle" fill="#a9cbd0" style="font-size:18px">${esc(focus.n)}</text><text x="320" y="333" text-anchor="middle" fill="#eef7f5" style="font:700 44px 'Familjen Grotesk',sans-serif">${f(g)}</text><text x="320" y="360" text-anchor="middle" fill="#a9cbd0" style="font-size:18px">can go</text>${nm?`<text x="320" y="396" text-anchor="middle" fill="#86e3d3" style="font-size:16px">${esc(nm)}</text>`:''}</g>`};
+let sunN=[];
+const run=(ms,step,end)=>{if(calm.matches){step(1);return end&&end()}const my=++busy,t0=performance.now(),k=t=>{if(my!=busy)return;const p=Math.min(1,Math.max(0,(t-t0)/ms));step(1-(1-p)**3);p<1?requestAnimationFrame(k):end&&end()};requestAnimationFrame(k)};
+const zoom=n=>{if(!n.c)return toggle(n);const A={...dom};focus=n;view='map';draw();run(520,p=>{dom={a:A.a+(n.a-A.a)*p,b:A.b+(n.b-A.b)*p,d:A.d+(n.d-A.d)*p};sun()})};
+const toggle=n=>{const s=n.c?safe(n):n.s<3?[n]:[],on=s.every(x=>sel.has(x));s.forEach(x=>on?sel.delete(x):sel.add(x));draw()};
+const dlg=h=>{$('dc').innerHTML=h;if(!$('dlg').open)$('dlg').showModal()};
+const review=()=>{const a=[...sel].sort(by),dat=a.some(x=>x.s==2);
+ if(!cur.rw)return dlg(`<h2 id="dt">${esc(cur.name)} is read-only</h2><p>Moult can look at this server but not change it. Files deleted from a server can’t be restored from a Recycle Bin.</p><label class="ck"><input type="checkbox" id="ok">Allow cleaning on this server</label><div class="act"><button data-x="close">Cancel</button><button class="go" id="next" data-x="allow" disabled>Continue</button></div>`);
+ dlg(`<h2 id="dt">Clean ${f(sum(a))} from ${esc(cur.name)}?</h2><div style="max-height:260px;overflow:auto">${a.map(n=>`<div class="row" style="grid-template-columns:minmax(0,1fr) 80px"><div><b>${esc(n.p.n)}: ${esc(n.n)}</b><span class="meta">${dot(n.s)}${S[n.s]}. ${esc(n.r)}</span></div><span class="num">${f(n.g)}</span></div>`).join('')}</div>${a.some(x=>/^Trapped/.test(x.n))?'<p class="note">Docker Desktop will stop while its disk is compacted.</p>':''}${dat?'<label class="ck"><input type="checkbox" id="ok">I’ve checked the items marked “Your data”</label>':''}${cur.server?`<label for="nmok">These deletes are permanent. Type <b>${esc(cur.name)}</b> to confirm.</label><input type="text" id="nmok" autocomplete="off">`:''}<div class="act"><button data-x="close">Cancel</button><button class="go" id="next" data-x="clean" ${dat||cur.server?'disabled':''}>Clean ${f(sum(a))}</button></div>`)};
+const clean=()=>{const a=[...sel],g=sum(a);$('dlg').close();focus=cur.t;dom={a:0,b:1,d:0};view='map';draw();$('basket').innerHTML='<b>Cleaning…</b>';run(1100,p=>sun(p||.001),()=>{a.forEach(n=>n.g=0);sel.clear();lay();draw();$('basket').insertAdjacentHTML('afterbegin',`<b>Cleaned ${f(g)}. ${f(cur.free())} is now free.</b>`)})};
+let host='build-server',user='moult';
+const tick='<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="#86e3d3"/><path d="M6 11.5l3.5 3.5L16 8" fill="none" stroke="#06262b" stroke-width="2.5"/></svg>';
+const add=s=>{const nav=(b,t,off)=>`<div class="act"><button data-x="close">Cancel</button><button class="go" id="next" data-a="${b}" ${off?'disabled':''}>${t}</button></div>`;
+ if(s==1)dlg(`<h2 id="dt">Add a server</h2><label for="host">Address or name</label><input type="text" id="host" value="${esc(host)}"><label for="usr">Username</label><input type="text" id="usr" value="${esc(user)}"><small class="dim">A separate account with limited rights is safest.</small>${nav(2,'Connect')}`);
+ if(s==2)dlg(`<h2 id="dt">Is this your server?</h2><p>Compare this fingerprint with the one shown on ${esc(host)}. If they differ, don’t continue.</p><p class="note"><code>SHA256:sample7Qk2vXn9RbT4mWc8LpZ1eYs6HdFa3Gu0</code></p>${nav(3,'It matches')}`);
+ if(s==3)dlg(`<h2 id="dt">Sign in once</h2><p>Moult uses your password to add its own key, then discards it.</p><label for="demo">Password for ${esc(user)}</label><input type="text" id="demo" readonly value="••••••••••••"><small class="dim">Turned off in this mockup.</small>${nav(4,'Sign in and create key')}`);
+ if(s==4)dlg(`<h2 id="dt">${esc(host)} is ready</h2><ul class="steps">${['Created a key used only for this server','Added the public key to authorized_keys','Reconnected using the new key','Discarded your password','Encrypted the private key on this PC'].map(t=>`<li>${tick}${t}</li>`).join('')}</ul><label class="ck"><input type="checkbox" checked>Unlock with Windows Hello</label><p class="note">The server starts read-only. You can allow cleaning later.</p><div class="act"><button class="go" data-a="5">Scan server</button></div>`);
+ if(s==5){$('dlg').close();const m=mk('n'+M.length,host,'Sample server, SSH',160,srv(host,.7),1);M.push(m);pick(m,'map')}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-m],[data-v],[data-z],[data-t],[data-x],[data-a],[data-s],[data-up],#addsrv');if(!b||b.disabled)return;const d=b.dataset;
+ if(b.id=='addsrv')add(1);else if(d.m)pick(M[d.m]);else if(d.v){view=d.v;focus=cur.t;dom={a:0,b:1,d:0};busy++;draw()}else if(d.z)zoom(ids[d.z]);else if(d.t)toggle(ids[d.t]);else if(d.s)zoom(sunN[d.s]);else if(d.up){focus.p&&zoom(focus.p)}
+ else if(d.a){if(d.a==2){host=$('host').value.trim()||host;user=$('usr').value.trim()||user}add(+d.a)}
+ else ({clear(){sel.clear();draw()},review,clean,reset,close(){$('dlg').close()},allow(){cur.rw=true;draw();review()},all(){leaves(cur.t).filter(x=>x.s==0).forEach(x=>sel.add(x));if(!sel.size)safe(cur.t).forEach(x=>sel.add(x));draw()}})[d.x]()});
+document.addEventListener('input',e=>{const i=e.target.id;if(i=='q'){q=e.target.value;draw();const n=$('q');n.focus();n.setSelectionRange(q.length,q.length)}if(i=='old'){old=e.target.checked;draw();$('old').focus()}
+ if(i=='ok'||i=='nmok')$('next').disabled=($('ok')&&!$('ok').checked)||($('nmok')&&$('nmok').value.trim()!=cur.name)});
+$('sizes').innerHTML=[96,48,32,16].map(s=>`<svg width="${s}" height="${s}" viewBox="0 0 64 64" role="img" aria-label="App icon at ${s} pixels"><rect width="64" height="64" rx="15" fill="#0b2f3a"/><use href="#m" x="8.5" y="7" width="47.4" height="47.4"/></svg>`).join('')+'<svg width="72" height="72" viewBox="0 0 64 64" role="img" aria-label="One-colour version" style="--m1:#0b2f3a;--m2:#0b2f3a"><use href="#m"/></svg>';
+reset();
+const h=window.claude?.hot;h?.snapshot?.(()=>({v:view,q,old,host,user}));h?.ready?.(d=>{if(d?.v){view=d.v;q=d.q||'';old=!!d.old;host=d.host||host;user=d.user||user;draw()}});
+}
+</script></body></html>

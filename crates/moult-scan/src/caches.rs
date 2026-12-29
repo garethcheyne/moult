@@ -1,0 +1,304 @@
+//! Package and tool caches in their usual places, or wherever the tool's
+//! environment variable points.
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime},
+};
+
+use rayon::prelude::*;
+
+use crate::{
+    millis,
+    size::{self, Size},
+    Area, Event, Item, Progress,
+    Safety::{self, *},
+};
+
+struct Cache {
+    name: &'static str,
+    path: PathBuf,
+    safety: Safety,
+    note: &'static str,
+    command: Option<&'static str>,
+}
+
+fn var(name: &str) -> Option<PathBuf> {
+    env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+fn known(home: &Path, local: &Path) -> Vec<Cache> {
+    let mut out = Vec::new();
+    let mut add = |name, path: PathBuf, safety, note, command| {
+        out.push(Cache {
+            name,
+            path,
+            safety,
+            note,
+            command,
+        })
+    };
+    let next = "Downloads on next install";
+    let cargo = var("CARGO_HOME").unwrap_or_else(|| home.join(".cargo"));
+    let gradle = var("GRADLE_USER_HOME").unwrap_or_else(|| home.join(".gradle"));
+    let go = var("GOPATH").unwrap_or_else(|| home.join("go"));
+
+    add(
+        "pnpm store",
+        local.join(r"pnpm\store"),
+        Data,
+        "Pruning frees only packages no project uses, so expect less than this",
+        Some("pnpm store prune"),
+    );
+    add(
+        "npm",
+        var("npm_config_cache").unwrap_or_else(|| local.join("npm-cache")),
+        Download,
+        next,
+        Some("npm cache clean --force"),
+    );
+    add(
+        "Yarn",
+        var("YARN_CACHE_FOLDER").unwrap_or_else(|| local.join(r"Yarn\Cache")),
+        Download,
+        next,
+        Some("yarn cache clean"),
+    );
+    add(
+        "Bun",
+        home.join(r".bun\install\cache"),
+        Download,
+        next,
+        Some("bun pm cache rm"),
+    );
+    add(
+        "Deno",
+        var("DENO_DIR").unwrap_or_else(|| local.join("deno")),
+        Download,
+        "Downloads on next run",
+        None,
+    );
+    add(
+        "Playwright browsers",
+        var("PLAYWRIGHT_BROWSERS_PATH").unwrap_or_else(|| local.join("ms-playwright")),
+        Download,
+        "playwright install",
+        None,
+    );
+    add("Electron", local.join(r"electron\Cache"), Download, next, None);
+    add(
+        "electron-builder",
+        local.join(r"electron-builder\Cache"),
+        Download,
+        "Downloads on next build",
+        None,
+    );
+    add(
+        "node-gyp",
+        local.join(r"node-gyp\Cache"),
+        Download,
+        "Downloads on next native build",
+        None,
+    );
+    add(
+        "Cargo registry",
+        cargo.join("registry"),
+        Download,
+        "Downloads on next build",
+        None,
+    );
+    add(
+        "Cargo git",
+        cargo.join("git"),
+        Download,
+        "Downloads on next build",
+        None,
+    );
+    add(
+        "Gradle caches",
+        gradle.join("caches"),
+        Download,
+        "Downloads on next build",
+        None,
+    );
+    add(
+        "Gradle versions",
+        gradle.join(r"wrapper\dists"),
+        Download,
+        "Downloads on next build",
+        None,
+    );
+    add(
+        "Maven",
+        home.join(r".m2\repository"),
+        Data,
+        "May hold packages you installed locally",
+        None,
+    );
+    add(
+        "NuGet packages",
+        var("NUGET_PACKAGES").unwrap_or_else(|| home.join(r".nuget\packages")),
+        Download,
+        "Downloads on next restore",
+        Some("dotnet nuget locals global-packages --clear"),
+    );
+    add(
+        "NuGet downloads",
+        local.join(r"NuGet\v3-cache"),
+        Download,
+        "Downloads on next restore",
+        Some("dotnet nuget locals http-cache --clear"),
+    );
+    add(
+        "Go modules",
+        var("GOMODCACHE").unwrap_or_else(|| go.join(r"pkg\mod")),
+        Download,
+        "Downloads on next build",
+        Some("go clean -modcache"),
+    );
+    add(
+        "Go build",
+        var("GOCACHE").unwrap_or_else(|| local.join("go-build")),
+        Rebuild,
+        "Next build is slower",
+        Some("go clean -cache"),
+    );
+    add(
+        "pip",
+        var("PIP_CACHE_DIR").unwrap_or_else(|| local.join(r"pip\Cache")),
+        Download,
+        next,
+        Some("pip cache purge"),
+    );
+    add(
+        "uv",
+        var("UV_CACHE_DIR").unwrap_or_else(|| local.join(r"uv\cache")),
+        Download,
+        next,
+        Some("uv cache clean"),
+    );
+
+    // Each tool in ~/.cache is listed by name, since what they keep there varies.
+    for e in fs::read_dir(home.join(".cache")).into_iter().flatten().flatten() {
+        if !e.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let dir = e.file_name().to_string_lossy().into_owned();
+        let (safety, note) = match dir.as_str() {
+            "puppeteer" => (Download, "Browsers download again when needed"),
+            "huggingface" => (Download, "Models download again when needed"),
+            "prisma" | "node" | "typescript" => (Download, "Downloads again when needed"),
+            _ => (Data, "Moult doesn't know this tool, so check it first"),
+        };
+        let name: &'static str = Box::leak(format!(".cache/{dir}").into_boxed_str());
+        out.push(Cache {
+            name,
+            path: e.path(),
+            safety,
+            note,
+            command: None,
+        });
+    }
+    out
+}
+
+pub fn scan(progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
+    let (Some(home), Some(local)) = (var("USERPROFILE"), var("LOCALAPPDATA")) else {
+        return;
+    };
+    let send = |c: Cache, s: Size| {
+        if !progress.is_cancelled() && (s.bytes > 0 || s.unreadable > 0) {
+            emit(Event::Item(Item {
+                id: format!("{}|{}", c.path.display(), c.name),
+                area: Area::Cache,
+                group: "Package caches".into(),
+                name: c.name.into(),
+                bytes: s.bytes,
+                safety: c.safety,
+                note: c.note.into(),
+                command: c.command.map(Into::into),
+                last_active: (s.newest > 0).then_some(s.newest),
+                shared: false,
+                unreadable: s.unreadable,
+                path: Some(c.path),
+            }));
+        }
+    };
+    rayon::join(
+        || {
+            known(&home, &local)
+                .into_par_iter()
+                .filter(|c| c.path.is_dir())
+                .for_each(|c| {
+                    let s = size::dir(&c.path, progress);
+                    send(c, s);
+                })
+        },
+        || {
+            let temp = env::temp_dir();
+            let (old, recent) = split_temp(&temp, progress);
+            let item = |name, safety, note| Cache {
+                name,
+                path: temp.clone(),
+                safety,
+                note,
+                command: None,
+            };
+            send(
+                item("Temp, older than 7 days", Rebuild, "Nothing in it changed for a week"),
+                old,
+            );
+            send(item("Temp, recent", Keep, "Programs may still be using it"), recent);
+        },
+    );
+}
+
+/// Splits Temp by top-level entry: untouched for a week, and everything else.
+fn split_temp(temp: &Path, progress: &Progress) -> (Size, Size) {
+    let cutoff = millis(SystemTime::now() - Duration::from_secs(7 * 24 * 3600));
+    let entries: Vec<_> = fs::read_dir(temp).into_iter().flatten().flatten().collect();
+    entries
+        .par_iter()
+        .filter_map(|e| {
+            let (t, m) = (e.file_type().ok()?, e.metadata().ok()?);
+            if t.is_symlink() {
+                return None;
+            }
+            let mut s = size::file(&m);
+            if t.is_dir() {
+                s = Size {
+                    bytes: 0,
+                    files: 0,
+                    ..s
+                }
+                .add(size::dir(&e.path(), progress));
+            }
+            Some(if s.newest < cutoff && s.unreadable == 0 {
+                (s, Size::default())
+            } else {
+                (Size::default(), s)
+            })
+        })
+        .reduce(Default::default, |a, b| (a.0.add(b.0), a.1.add(b.1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temp_is_split_by_age() {
+        let t = tempfile::tempdir().unwrap();
+        fs::write(t.path().join("new"), "123").unwrap();
+        fs::write(t.path().join("old"), "12345").unwrap();
+        let f = fs::File::options().write(true).open(t.path().join("old")).unwrap();
+        f.set_modified(SystemTime::now() - Duration::from_secs(30 * 24 * 3600))
+            .unwrap();
+        let (old, recent) = split_temp(t.path(), &Progress::default());
+        assert_eq!((old.bytes, recent.bytes), (5, 3));
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "moult"
+description = "Shows what is using disk space, what is safe to remove, and what it costs to get back"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+moult-scan = { path = "../crates/moult-scan" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"

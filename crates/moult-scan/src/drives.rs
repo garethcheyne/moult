@@ -40,8 +40,16 @@ pub fn drive_kind(path: &Path) -> Option<DriveKind> {
 }
 
 /// Every drive with a letter, except optical ones and empty card readers.
-#[cfg(windows)]
 pub fn drives() -> Vec<Drive> {
+    ask(|_| true)
+}
+/// Only the PC's own drives, so a look every few minutes never wakes a server or a USB stick.
+pub fn fixed_drives() -> Vec<Drive> {
+    ask(|k| k == DriveKind::Fixed)
+}
+
+#[cfg(windows)]
+fn ask(wanted: fn(DriveKind) -> bool) -> Vec<Drive> {
     use std::{
         sync::mpsc,
         thread,
@@ -57,7 +65,7 @@ pub fn drives() -> Vec<Drive> {
         .filter(|i| mask & (1 << i) != 0)
         .filter_map(|i| {
             let name = format!("{}:", (b'A' + i) as char);
-            let kind = drive_kind(Path::new(&name))?;
+            let kind = drive_kind(Path::new(&name)).filter(|k| wanted(*k))?;
             let (send, answer) = mpsc::channel();
             let root = name.clone();
             thread::spawn(move || send.send(space(&root)));
@@ -115,7 +123,7 @@ fn space(name: &str) -> Option<(String, u64, u64)> {
 }
 
 #[cfg(not(windows))]
-pub fn drives() -> Vec<Drive> {
+fn ask(_: fn(DriveKind) -> bool) -> Vec<Drive> {
     Vec::new()
 }
 #[cfg(not(windows))]

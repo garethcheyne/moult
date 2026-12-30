@@ -297,6 +297,14 @@ input[type='radio']:checked { border: 6px solid var(--rebuild); }
 .ask { display: flex; gap: 16px; align-items: flex-start; }
 .ask svg { flex: none; width: 54px; }
 .ask h1 { margin-bottom: 6px; font-size: 26px; }
+.prompt ul { margin: 0; padding: 0; list-style: none; }
+.prompt li button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 8px 12px; border-radius: 10px; text-align: left; }
+.prompt li + li { margin-top: 6px; }
+.prompt li b { white-space: nowrap; }
+.watch { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; padding: 8px 0; border-bottom: 1px solid #1d5160; }
+.watch .dim { flex-basis: 100%; margin: 0 0 4px 30px; }
+select { min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--deep); color: inherit; font: inherit; }
+.watching:disabled { opacity: .55; }
 .prompt .first { margin-right: auto; margin-left: -16px; color: var(--dim); }
 
 /* The administrator's window for removing users: no menu, so one column. */

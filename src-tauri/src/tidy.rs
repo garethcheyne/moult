@@ -10,16 +10,18 @@ use std::{
 
 use moult_scan::{Event, Item, Progress, Safety};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
-use crate::{load, portable, roots, save, settings, App};
+use crate::{load, portable, roots, save, settings, watch::Note, App};
 
 pub const FLAG: &str = "--tidy";
+/// The small window that says what was found.
+pub const PROMPT: &str = "prompt";
 /// Less than this isn't worth interrupting anyone for.
 const WORTH: u64 = 1 << 30;
 const WEEK: u64 = 7 * 24 * 3600 * 1000;
 /// Signing in is busy enough without a scan.
-const SETTLE: Duration = Duration::from_secs(120);
+pub const SETTLE: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -41,14 +43,7 @@ impl Default for Tidy {
     }
 }
 
-#[derive(Clone, Default, Serialize)]
-pub struct Old {
-    folders: usize,
-    bytes: u64,
-    months: u32,
-}
-
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
@@ -73,7 +68,7 @@ pub fn set_tidy(app: AppHandle, on: bool, months: u32) -> Result<(), String> {
         return Err("Choose between 1 and 24 months.".into());
     }
     if portable::folder().is_none() {
-        start_with_windows(&app, on)?;
+        start_with_windows(&app, load(&app)?.watch.on, on)?;
     } else if on {
         return Err("The portable Moult can’t start with Windows, because it may move. Install Moult for that.".into());
     }
@@ -81,18 +76,19 @@ pub fn set_tidy(app: AppHandle, on: bool, months: u32) -> Result<(), String> {
 }
 
 /// Adds or removes Moult's line in the list of programs Windows starts for this user. The
-/// uninstaller removes the same one.
+/// uninstaller removes the same one. Watching looks at old projects too, so there is never both.
 #[cfg(windows)]
-fn start_with_windows(app: &AppHandle, on: bool) -> Result<(), String> {
+pub fn start_with_windows(app: &AppHandle, watch: bool, tidy: bool) -> Result<(), String> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     let oops = |e: std::io::Error| format!("Windows didn’t save that: {e}");
     let (run, _) = RegKey::predef(HKEY_CURRENT_USER)
         .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")
         .map_err(oops)?;
     let name = app.config().product_name.as_deref().unwrap_or("Moult");
-    if on {
+    if watch || tidy {
+        let flag = if watch { crate::watch::FLAG } else { FLAG };
         let exe = std::env::current_exe().map_err(oops)?;
-        run.set_value(name, &format!("\"{}\" {FLAG}", exe.display()))
+        run.set_value(name, &format!("\"{}\" {flag}", exe.display()))
             .map_err(oops)
     } else {
         match run.delete_value(name) {
@@ -102,14 +98,17 @@ fn start_with_windows(app: &AppHandle, on: bool) -> Result<(), String> {
     }
 }
 #[cfg(not(windows))]
-fn start_with_windows(_: &AppHandle, _: bool) -> Result<(), String> {
+pub fn start_with_windows(_: &AppHandle, _: bool, _: bool) -> Result<(), String> {
     Err("Only on Windows.".into())
 }
 
-/// Opens Moult's window, or brings it forward. `page` is where a new one starts.
+/// Opens Moult's window, or brings it forward, at `page` if that is given.
 pub fn open(app: &AppHandle, page: Option<&str>) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("main") {
         w.unminimize()?;
+        if let Some(page) = page {
+            w.emit_to("main", "go", page)?;
+        }
         return w.set_focus();
     }
     let config = &app.config().app.windows[0];
@@ -151,26 +150,24 @@ pub fn look(app: AppHandle, wait: bool) {
         if asked.on && now().saturating_sub(asked.asked) > WEEK {
             let old = find(&app, asked.months);
             // The user may have opened Moult meanwhile, and can see it all there.
-            if old.bytes >= WORTH && app.webview_windows().is_empty() {
-                *app.state::<App>().old.lock().unwrap() = old;
+            if let Some(old) = old.filter(|_| app.webview_windows().is_empty()) {
                 let _ = save(&app, |s| s.tidy.asked = now());
-                if prompt(&app).is_ok() {
+                if prompt(&app, vec![old]).is_ok() {
                     return;
                 }
             }
         }
-        if app.webview_windows().is_empty() {
+        if app.webview_windows().is_empty() && !crate::watch::running(&app) {
             app.exit(0);
         }
     });
 }
 
-fn find(app: &AppHandle, months: u32) -> Old {
+/// Old build folders, if there is enough in them to be worth saying.
+pub fn find(app: &AppHandle, months: u32) -> Option<Note> {
     let (found, now) = (Mutex::new(Vec::new()), now());
     // Without the user's own rules, it could ask about folders they left out.
-    let Ok(settings) = load(app) else {
-        return Old::default();
-    };
+    let settings = load(app).ok()?;
     moult_scan::scan_builds(&roots(app), &settings.rules, &Progress::default(), &|e| {
         if let Event::Item(i) = e {
             if unused(&i, months, now) {
@@ -179,17 +176,31 @@ fn find(app: &AppHandle, months: u32) -> Old {
         }
     });
     let found = found.into_inner().unwrap();
-    Old {
+    let bytes = found.iter().sum();
+    (bytes >= WORTH).then_some(Note::Builds {
         folders: found.len(),
-        bytes: found.iter().sum(),
+        bytes,
         months,
-    }
+    })
 }
 
 /// A small window in the corner, which doesn't take the keyboard from what the user is doing.
-fn prompt(app: &AppHandle) -> tauri::Result<()> {
-    let size = LogicalSize::new(420.0, 232.0);
-    let w = WebviewWindowBuilder::new(app, "prompt", WebviewUrl::default())
+/// Replaces one that is still there.
+pub fn prompt(app: &AppHandle, notes: Vec<Note>) -> tauri::Result<()> {
+    let lines = if notes.len() > 1 { notes.len() as f64 } else { 0.0 };
+    *app.state::<App>().notes.lock().unwrap() = notes;
+    let size = LogicalSize::new(420.0, 232.0 + 38.0 * lines);
+    if let Some(w) = app.get_webview_window(PROMPT) {
+        w.destroy()?;
+        // Its name is free a moment later.
+        for _ in 0..50 {
+            if app.get_webview_window(PROMPT).is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let w = WebviewWindowBuilder::new(app, PROMPT, WebviewUrl::default())
         .initialization_script("window.moultPage = 'prompt'")
         .title("Moult")
         .inner_size(size.width, size.height)
@@ -211,19 +222,14 @@ fn prompt(app: &AppHandle) -> tauri::Result<()> {
     w.show()
 }
 
-/// What the prompt says.
+/// Ends the prompt, opening Moult at `page` if one was chosen.
 #[tauri::command]
-pub fn tidy_found(state: State<App>) -> Old {
-    state.old.lock().unwrap().clone()
-}
-
-/// Ends the prompt, opening Moult where the folders are listed if asked to.
-#[tauri::command]
-pub async fn tidy_answer(app: AppHandle, show: bool) -> Result<(), String> {
-    if show {
-        open(&app, Some("tidy")).map_err(|e| e.to_string())?;
+pub async fn prompt_answer(app: AppHandle, page: Option<String>) -> Result<(), String> {
+    if let Some(page) = page {
+        let known = ["home", "tidy", "docker", "watch"].into_iter().find(|p| *p == page);
+        open(&app, known).map_err(|e| e.to_string())?;
     }
-    if let Some(w) = app.get_webview_window("prompt") {
+    if let Some(w) = app.get_webview_window(PROMPT) {
         w.close().map_err(|e| e.to_string())?;
     }
     Ok(())

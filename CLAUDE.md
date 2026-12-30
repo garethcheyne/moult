@@ -13,6 +13,8 @@ shows what is safe to delete and what it costs to get back.
 - **Dashboard:** the first page. Physical disks, network mounts and servers are kept apart, as the owner asked.
 - **Old projects** (`Tidy.tsx`, `tidy.rs`): build folders in projects untouched for 1 to 12 months. An optional
   sign-in check (`--tidy`, in the user's Run key) asks at most once a week, for 1 GB or more. It only asks.
+- **Watching** (`watch.rs`, `Watching.tsx`): an optional icon by the clock (`--tray`, in the same Run line as `--tidy`, never both).
+  Free space every 5 minutes, Docker daily, old projects weekly while the PC is idle. It only tells, in the prompt window.
 - **User profiles** (Other tools): removes people who left, through Windows' `DeleteProfile`, then `NetUserDel`
   for local accounts. Only `moult.exe --users`, a separate administrator window, can remove. Its real test makes
   and removes users, so it runs only on GitHub's throwaway PC (`MOULT_USER_TEST=1`), never on the owner's.
@@ -107,7 +109,7 @@ shows what is safe to delete and what it costs to get back.
   Leave out folders that can hold more than build output; the list is above `RULES` in `projects.rs`.
 - Never delete a user's folder by hand: Windows' record would stay, and break their next sign-in. Anyone signed
   in, running a service, damaged or outside `C:\Users` is locked, and is looked up again just before removal.
-- No tray icon: closing the window quits. While it cleans, closing asks first (`Closing.tsx`); while Docker is
+- Closing the window quits, unless the user turned Watching on: then the icon stays, and `watch::rest` lets go of the scan. While it cleans, closing asks first (`Closing.tsx`); while Docker is
   compacted or a user removed, it refuses and says why.
 - Moult's main window never runs as administrator. The administrator window answers only `users::COMMANDS`.
 - A settings file that can't be read is never replaced. Read and write them only with `load` and `write` in `main.rs`.
@@ -117,7 +119,7 @@ shows what is safe to delete and what it costs to get back.
 - Git runs a repository's own programs (filters, fsmonitor, hooks). Look with `own_programs` before asking it anything.
 - Committed files, or a common name such as `build` that Git doesn't ignore, always mean
   "Check first". Volumes are never added in bulk.
-- Docker is never started by a scan.
+- Docker is never started by a scan, nor by watching. A stopped container is always "Check first", removed by its ID without force.
 - Compacting: trim inside the disk, stop Docker Desktop, `wsl --shutdown`, compact, start
   Docker and the same containers again, whatever failed. WSL holds every disk until all of
   WSL stops, so other running Linux systems, and `--rm` containers, are named first. No administrator is needed.

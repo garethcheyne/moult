@@ -28,10 +28,10 @@ pub fn remove(i: &Item) -> Outcome {
     }
 }
 
-/// Only the three commands Moult's scanner writes, without force.
+/// Only the commands Moult's scanner writes, without force.
 fn allowed(words: &[&str]) -> bool {
     match words {
-        ["docker", "--context", _, "image" | "volume", "rm", name] => !name.starts_with('-'),
+        ["docker", "--context", _, "image" | "volume" | "container", "rm", name] => !name.starts_with('-'),
         ["docker", "--context", _, "builder", "prune", "--all", "--force"] => true,
         _ => false,
     }
@@ -257,11 +257,14 @@ mod tests {
         let ok = |s: &str| allowed(&s.split_whitespace().collect::<Vec<_>>());
         assert!(ok("docker --context desktop-linux volume rm db"));
         assert!(ok("docker --context default image rm repo/app:1"));
+        assert!(ok("docker --context default container rm 0123456789ab"));
         assert!(ok("docker --context default builder prune --all --force"));
         for s in [
             "",
             "docker --context x volume rm --force",
             "docker --context x volume rm a b",
+            "docker --context x container rm --volumes",
+            "docker --context x container rm --force a",
             "docker --context x system prune --all --force",
             "docker volume prune",
             "cmd /c del",

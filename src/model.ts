@@ -292,6 +292,18 @@ export const WORTH = 2 ** 30
 export const unused = (i: Item, months: number, now = Date.now()) =>
   i.area === 'build' && easy(i) && canAdd(i) && i.lastActive !== null && now - i.lastActive > months * 2_627_000_000
 
+/** Something to watch, and when it’s worth saying: gigabytes, or days for containers. */
+export type Limit = { on: boolean; at: number }
+/** What Moult looks at from its icon by the clock. */
+export type Watch = { on: boolean; low: Limit; fast: Limit; containers: Limit; disk: Limit }
+/** Something the watcher found. */
+export type Note =
+  | { kind: 'builds'; folders: number; bytes: number; months: number }
+  | { kind: 'low'; drive: string; free: number }
+  | { kind: 'fast'; drive: string; bytes: number; free: number }
+  | { kind: 'containers'; count: number; bytes: number; days: number }
+  | { kind: 'disk'; bytes: number }
+
 /** Someone who has signed in to this PC. */
 export type User = {
   sid: string; name: string; folder: string; account: 'local' | 'work' | 'missing'; admin: boolean

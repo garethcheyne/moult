@@ -20,6 +20,8 @@ Moult is free. If it saves you time or space, you can buy me a coffee:
   NuGet, Playwright and more. It knows about 25 languages and tools, from C++ and PHP to Unity.
 - **Old projects:** build folders in projects you haven't touched for 1, 3, 6 or 12 months. If you
   turn it on, Moult checks when you sign in to Windows and asks you about them, at most once a week.
+- **Watching:** if you turn it on, Moult stays by the clock and tells you when a drive runs low or fills
+  quickly, and when Docker or old projects have something to clear. It never deletes by itself.
   It never deletes by itself.
 - **Settings:** turn off any built-in rule, or add your own folders and folder names to treat as
   build output.

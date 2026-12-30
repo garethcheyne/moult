@@ -65,6 +65,7 @@ impl<'a> Only<'a> {
         }
         let progress = Arc::new(Progress::default());
         *running = Some(progress.clone());
+        app.watch.quit.store(false, Ordering::Relaxed);
         Ok(Self { app, progress })
     }
     pub fn cancelled(&self) -> bool {

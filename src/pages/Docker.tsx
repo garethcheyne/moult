@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Compact } from '../dialogs/Compact'
 import { RemoveDocker } from '../dialogs/RemoveDocker'
-import { byHand, canAdd, easy, groups, size, total, type Docker, type Item } from '../model'
+import { ago, byHand, canAdd, easy, groups, size, total, type Docker, type Item } from '../model'
 import { Named, Table, actionColumn, labelColumn, sizeColumn, type Column } from '../parts/Table'
 import { Split, type Ctx } from '../parts/ui'
 
@@ -23,7 +23,7 @@ export function DockerPage({ docker, items, onRemoved, onCompacted, selected, to
   const trapped = items.find((i) => i.safety === 'compact')
   const compact = <button className="go" disabled={busy} onClick={() => setCompacting(true)}>Compact…</button>
   const columns: Column<Item>[] = [
-    { title: 'Name', sort: (i) => i.name.toLowerCase(), cell: (i) => <Named name={i.name} notes={[i.note]} /> },
+    { title: 'Name', sort: (i) => i.name.toLowerCase(), cell: (i) => <Named name={i.name} notes={[i.lastActive !== null && `Stopped ${ago(i.lastActive)}`, i.note].filter((n) => n !== false)} /> },
     labelColumn((i) => i.safety),
     sizeColumn((i) => i.bytes),
     actionColumn((i) => byHand(i) && <button disabled={busy} aria-label={`Remove ${i.name}`} onClick={() => setRemoving(i)}>Remove…</button>),

@@ -5,6 +5,7 @@
 
 pub mod apps;
 mod caches;
+pub mod desk;
 pub mod docker;
 mod drives;
 mod inside;
@@ -28,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 pub use caches::old_temp_entries;
 pub use docker::DockerReport;
-pub use drives::{drive_kind, drives, Drive, DriveKind};
+pub use drives::{drive_kind, drives, fixed_drives, Drive, DriveKind};
 pub use projects::{scan as scan_projects, suggested_roots};
 pub use rules::Rules;
 pub use tree::{Builder, DriveScan, Entry, Tree};

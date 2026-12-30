@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AddServer } from './dialogs/AddServer'
 import { AddRule } from './dialogs/AddRule'
@@ -6,7 +7,7 @@ import { Remove, RemoveMany } from './dialogs/Remove'
 import { Review } from './dialogs/Review'
 import { Uninstall } from './dialogs/Uninstall'
 import { Update } from './dialogs/Update'
-import { canAdd, easy, onDrive, owners, shown, size, unused, type Device, type Drive, type Item, type Owned } from './model'
+import { canAdd, easy, onDrive, owners, shown, size, unused, type Device, type Drive, type Item, type Owned, type Watch } from './model'
 import { CachesPage } from './pages/Caches'
 import { DashboardPage, useServers } from './pages/Dashboard'
 import { DockerPage } from './pages/Docker'
@@ -39,10 +40,12 @@ const OTHER: [Page, string, string][] = [
   ['windows', 'Windows files', 'Space Windows keeps for itself'],
   ['users', 'User profiles', 'People who have signed in to this PC, and what they left behind'],
 ]
+/** Where the prompt and the icon’s menu can open Moult. `watch` is a tab in Settings. */
+export type Start = 'home' | 'tidy' | 'docker' | 'watch'
 const about = (d: Drive) => d.label || (d.kind === 'network' ? 'Network' : d.kind === 'removable' ? 'USB' : '')
 
 export function App() {
-  const [page, setPage] = useState<Page>(window.moultPage === 'tidy' ? 'tidy' : 'home')
+  const [page, setPage] = useState<Page>('home')
   const [tab, setTab] = useState<Tab>('folders')
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
   /** A setting changed that only another scan can show. */
@@ -50,6 +53,7 @@ export function App() {
   /** Whether the dashboard connects to servers by itself. Unknown until read. */
   const [autoServers, setAutoServers] = useState(false)
   const [tidy, setTidy] = useState<TidySettings>({ on: false, months: 3 })
+  const [watch, setWatch] = useState<Watch | null>(null)
   const [treating, setTreating] = useState<string | null>(null)
   const [helpTab, setHelpTab] = useState<HelpTab>('guide')
   const [driveName, setDriveName] = useState('')
@@ -72,6 +76,16 @@ export function App() {
   const report = useCallback((e: unknown) => setError(String(e)), [setError])
   useEffect(() => void invoke<Device[]>('devices').then(setDevices, report), [report])
   useEffect(() => void invoke<TidySettings>('tidy').then(setTidy, report), [report])
+  useEffect(() => void invoke<Watch>('watch').then(setWatch, report), [report])
+  useEffect(() => {
+    const go = (to: string) => {
+      setPage(to === 'watch' ? 'settings' : (to as Page))
+      if (to === 'watch') setSettingsTab('watch')
+    }
+    if (window.moultPage) go(window.moultPage)
+    const off = getCurrentWebviewWindow().listen<Start>('go', (e) => go(e.payload))
+    return () => void off.then((f) => f())
+  }, [])
   useEffect(() => void invoke<boolean>('auto_servers').then(setAutoServers, report), [report])
 
   // Docker's items are on its own page, every other one with its drive.
@@ -125,7 +139,7 @@ export function App() {
     if (page === 'git') return <GitPage {...git} version={version} roots={info.roots} items={found.items} {...ctx} />
     if (page === 'docker') return <DockerPage docker={found.docker} items={docker} onRemoved={s.dockerRemoved} onCompacted={rescan} {...ctx} />
     if (page === 'tidy') {
-      return <TidyPage items={old} scanning={s.scanning} tidy={tidy} portable={updates.portable} {...ctx}
+      return <TidyPage items={old} scanning={s.scanning} tidy={tidy} portable={updates.portable} watching={!!watch?.on} {...ctx}
         setTidy={(t) => void invoke('set_tidy', { on: t.on, months: t.months }).then(() => setTidy(t), report)} />
     }
     if (page === 'windows') return <WindowsPage drive={system.name} version={version} emptyBin={emptyBin(system.name)} busy={busy} />
@@ -241,7 +255,10 @@ export function App() {
           <main>
             <Header title="Settings" about="What Moult looks for, and what it does when it starts" tabs={SETTINGS_TABS} tab={settingsTab} onTab={setSettingsTab} />
             {stale && <div className="note top" role="status"><span>Scan again to use your changes.</span><button className="go" disabled={busy} onClick={rescan}>{busy ? 'Scanning…' : 'Scan again'}</button></div>}
-            <SettingsPage tab={settingsTab} roots={info.roots} updates={updates} onChanged={() => setStale(true)}
+            <SettingsPage tab={settingsTab} portable={updates.portable}
+              watch={watch && { ...watch, builds: tidy.on, months: tidy.months }}
+              setWatch={({ builds, months: _, ...w }) => invoke('set_watch', { watch: w, builds }).then(() => { setWatch(w); setTidy((t) => ({ ...t, on: builds })) })}
+              roots={info.roots} updates={updates} onChanged={() => setStale(true)}
               servers={{ auto: autoServers, choose: (on) => void invoke('set_auto_servers', { on }).then(() => setAutoServers(on), report) }}
               setRoots={(roots) => void invoke('set_roots', { roots }).then(() => { s.setRoots(roots); setStale(true) }, report)} />
           </main>

@@ -3,16 +3,18 @@ import { useEffect, useRef, useState } from 'react'
 import { AddRule } from '../dialogs/AddRule'
 import type { AllRules, Builtin, Rules, Safety } from '../model'
 import { Named, Table, actionColumn, labelColumn, type Column } from '../parts/Table'
+import { Watching, type Watched } from './Watching'
 import type { Updates } from '../updates'
 
-export type SettingsTab = 'general' | 'build' | 'caches'
-export const SETTINGS_TABS: [SettingsTab, string][] = [['general', 'General'], ['build', 'Build folders'], ['caches', 'Caches']]
+export type SettingsTab = 'general' | 'watch' | 'build' | 'caches'
+export const SETTINGS_TABS: [SettingsTab, string][] = [['general', 'General'], ['watch', 'Watching'], ['build', 'Build folders'], ['caches', 'Caches']]
 
 type Row = { id: string; tool?: string; name: string; place: string; safety: Safety; mine?: 'name' | 'folder' }
 const row = (b: Builtin): Row => b
 
-export function SettingsPage({ tab, roots, setRoots, updates, servers, onChanged }: {
-  tab: SettingsTab; roots: string[]; setRoots: (r: string[]) => void; updates: Updates
+export function SettingsPage({ tab, portable, watch, setWatch, roots, setRoots, updates, servers, onChanged }: {
+  tab: SettingsTab; portable: boolean; watch: Watched | null; setWatch: (w: Watched) => Promise<void>
+  roots: string[]; setRoots: (r: string[]) => void; updates: Updates
   servers: { auto: boolean; choose: (on: boolean) => void }
   /** Something a scan depends on is different now. */
   onChanged: () => void
@@ -63,6 +65,7 @@ export function SettingsPage({ tab, roots, setRoots, updates, servers, onChanged
       </div>
     )
   }
+  if (tab === 'watch') return watch && <Watching watch={watch} save={setWatch} portable={portable} />
   if (!rules) return oops || <p className="note">Opening your settings…</p>
 
   const cache = tab === 'caches'

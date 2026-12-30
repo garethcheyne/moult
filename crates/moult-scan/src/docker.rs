@@ -59,6 +59,8 @@ struct Image {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Container {
+    #[serde(rename = "ID")]
+    id: String,
     size: String,
 }
 #[derive(Deserialize)]
@@ -141,7 +143,8 @@ pub fn scan(emit: &(dyn Fn(Event) + Sync)) -> DockerReport {
     match serde_json::from_str::<Usage>(&detail) {
         Ok(u) => {
             let pulled = pulled(&u, &report.context);
-            items(&u, images_total, &report.context, &pulled)
+            let stopped = stopped(&report.context);
+            items(&u, images_total, &report.context, &pulled, &stopped)
                 .into_iter()
                 .for_each(|i| emit(Event::Item(i)));
         }
@@ -184,6 +187,71 @@ fn pulled(u: &Usage, context: &str) -> Option<Vec<String>> {
     Some(known.filter(|(_, n)| *n != "0").map(|(id, _)| id.into()).collect())
 }
 
+/// A container that isn't running and that nothing will start again by itself.
+#[derive(Debug, PartialEq)]
+struct Stopped {
+    id: String,
+    name: String,
+    image: String,
+    /// The Compose project it belongs to, or nothing.
+    project: String,
+    /// When it stopped, or was made if it never ran. Unix milliseconds.
+    since: Option<u64>,
+}
+
+/// The group stopped containers are listed under.
+pub const STOPPED: &str = "Stopped containers";
+
+/// Empty if Docker didn't say, so they stay under "In use".
+fn stopped(context: &str) -> Vec<Stopped> {
+    let mut c = quiet("docker");
+    c.args(["--context", context, "ps", "--all", "--quiet", "--no-trunc"]);
+    c.args(["exited", "created", "dead"].map(|s| format!("--filter=status={s}")));
+    let Run::Ok(ids) = output(c, 60) else { return Vec::new() };
+    if ids.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut c = quiet("docker");
+    let format = "{{.Id}}\t{{.State.FinishedAt}}\t{{.Created}}\t{{.Name}}\t{{.Config.Image}}\t{{index .Config.Labels \"com.docker.compose.project\"}}";
+    c.args(["--context", context, "container", "inspect", "--format", format])
+        .args(ids.split_whitespace());
+    match output(c, 60) {
+        Run::Ok(out) => out.lines().filter_map(stopped_line).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn stopped_line(line: &str) -> Option<Stopped> {
+    let mut parts = line.split('\t');
+    let id = parts.next()?.get(..12)?;
+    let (ended, made) = (parts.next()?, parts.next()?);
+    let name = parts.next()?.trim_start_matches('/');
+    let image = parts.next()?;
+    id.chars().all(|c| c.is_ascii_hexdigit()).then(|| Stopped {
+        id: id.into(),
+        name: name.into(),
+        image: image.into(),
+        project: parts.next().unwrap_or_default().trim().into(),
+        // Docker says year 1 when it never ran.
+        since: when(ended).or_else(|| when(made)),
+    })
+}
+
+/// Reads Docker's times, such as `2026-12-22T19:33:16.07994Z`, always in UTC.
+fn when(s: &str) -> Option<u64> {
+    let (date, time) = s.trim().strip_suffix('Z')?.split_once('T')?;
+    let numbers = |s: &str, by: char| -> Option<Vec<i64>> { s.split(by).map(|n| n.parse().ok()).collect() };
+    let (d, t) = (numbers(date, '-')?, numbers(time.split('.').next()?, ':')?);
+    let ([y, m, d], [hour, min, sec]) = (<[i64; 3]>::try_from(d).ok()?, <[i64; 3]>::try_from(t).ok()?);
+    if y < 1970 || !(1..=12).contains(&m) {
+        return None;
+    }
+    // Days since 1970, counting years from March so that a leap day comes last.
+    let (y, m) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + d - 1 - 719_468;
+    u64::try_from(((days * 24 + hour) * 60 + min) * 60_000 + sec * 1000).ok()
+}
+
 fn item(group: &str, name: &str, bytes: u64, safety: Safety, note: &str) -> Item {
     Item {
         id: format!("docker|{group}|{name}"),
@@ -203,7 +271,7 @@ fn item(group: &str, name: &str, bytes: u64, safety: Safety, note: &str) -> Item
     }
 }
 
-fn items(u: &Usage, images_total: u64, context: &str, pulled: &Option<Vec<String>>) -> Vec<Item> {
+fn items(u: &Usage, images_total: u64, context: &str, pulled: &Option<Vec<String>>, stopped: &[Stopped]) -> Vec<Item> {
     let run = |args: String| Some(format!("docker --context {context} {args}"));
     let mut out = Vec::new();
     // Images share layers, so an unused image frees only its unique part.
@@ -245,7 +313,9 @@ fn items(u: &Usage, images_total: u64, context: &str, pulled: &Option<Vec<String
         Safety::Keep,
         "Used by containers",
     ));
-    let containers = u.containers.iter().map(|c| bytes(&c.size)).sum();
+    let is = |c: &Container, s: &Stopped| c.id.starts_with(&s.id);
+    let running = u.containers.iter().filter(|c| !stopped.iter().any(|s| is(c, s)));
+    let containers = running.map(|c| bytes(&c.size)).sum();
     out.push(item(
         "In use",
         "Containers",
@@ -289,6 +359,23 @@ fn items(u: &Usage, images_total: u64, context: &str, pulled: &Option<Vec<String
     it.clean = Clean::CommandOnly;
     out.push(it);
     out.retain(|i| i.bytes > 0);
+    // Listed however small: what they hold on to, such as an image, can be far bigger.
+    for s in stopped {
+        let size = u.containers.iter().find(|c| is(c, s)).map_or(0, |c| bytes(&c.size));
+        let part = if s.project.is_empty() {
+            String::new()
+        } else {
+            format!("Part of {}. ", s.project)
+        };
+        // Without the long fingerprint some are pinned to.
+        let image = s.image.split('@').next().unwrap_or_default();
+        let note = format!("{part}Made from {image}");
+        let mut it = item(STOPPED, &s.name, size, Safety::Data, &note);
+        // By number: another container could take the name.
+        it.command = run(format!("container rm {}", s.id));
+        it.last_active = s.since;
+        out.push(it);
+    }
     out
 }
 
@@ -410,6 +497,38 @@ mod tests {
     }
 
     #[test]
+    fn times() {
+        assert_eq!(when("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(when("2024-02-29T12:30:05.5Z"), Some(1_709_209_805_000));
+        assert_eq!(when("2026-12-22T19:33:16.079940618Z"), Some(1_797_967_996_000));
+        assert_eq!(when("0001-01-01T00:00:00Z"), None);
+        assert_eq!(when("yesterday"), None);
+    }
+
+    #[test]
+    fn stopped_containers_are_listed_apart_and_need_a_decision() {
+        let id = "0123456789abcdef";
+        let line =
+            format!("{id}\t0001-01-01T00:00:00Z\t2024-02-29T12:30:05Z\t/shop-db-1\tpostgres:16@sha256:5a5a\tshop");
+        let s = stopped_line(&line).unwrap();
+        assert_eq!((s.name.as_str(), s.since), ("shop-db-1", Some(1_709_209_805_000)));
+        assert_eq!(stopped_line("--force\tx\tx\tx\tx\t"), None);
+        let u: Usage = serde_json::from_str(
+            r#"{"Containers":[{"ID":"0123456789ab","Size":"5MB (virtual 1GB)"},{"ID":"ffff456789ab","Size":"7MB"}]}"#,
+        )
+        .unwrap();
+        let v = items(&u, 0, "default", &None, &[s]);
+        let old = v.iter().find(|i| i.group == STOPPED).unwrap();
+        assert_eq!((old.bytes, old.safety, old.clean), (5_000_000, Safety::Data, Clean::No));
+        assert_eq!(old.note, "Part of shop. Made from postgres:16");
+        assert_eq!(
+            old.command.as_deref(),
+            Some("docker --context default container rm 0123456789ab")
+        );
+        assert_eq!(v.iter().find(|i| i.name == "Containers").unwrap().bytes, 7_000_000);
+    }
+
+    #[test]
     fn df_line() {
         let s = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/sdd 1055762868 64266628 937792768 6% /mnt/docker-desktop-disk\n";
         assert_eq!(df_used(s), Some(64266628 * 1024));
@@ -423,9 +542,9 @@ mod tests {
                 "Volumes":[{"Name":"db","Links":"0","Size":"3GB"},{"Name":"live","Links":"1","Size":"4GB"}]}"#,
         )
         .unwrap();
-        let v = items(&u, 5_000_000_000, "desktop-linux", &Some(Vec::new()));
+        let v = items(&u, 5_000_000_000, "desktop-linux", &Some(Vec::new()), &[]);
         for pulled in [Some(vec!["sha256:0123456789abcdef".to_string()]), None] {
-            let v = items(&u, 5_000_000_000, "desktop-linux", &pulled);
+            let v = items(&u, 5_000_000_000, "desktop-linux", &pulled, &[]);
             let old = v.iter().find(|i| i.name.starts_with("Untagged")).unwrap();
             assert_eq!((old.safety, old.clean), (Safety::Data, Clean::No));
         }

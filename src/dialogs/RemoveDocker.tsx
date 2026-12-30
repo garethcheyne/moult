@@ -3,12 +3,14 @@ import { useState } from 'react'
 import { size, type Item, type Outcome } from '../model'
 import { Dialog } from '../parts/ui'
 
-/** Confirms removing one image or volume. */
+/** Confirms removing one image, volume or stopped container. */
 export function RemoveDocker({ item, onClose }: { item: Item; onClose: (removed: boolean) => void }) {
   const [sure, setSure] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const volume = item.group === 'Unused volumes'
+  const [what, agree] = item.group === 'Unused volumes' ? ['volume that no container uses', 'I don’t need this data, and I know it can’t be restored']
+    : item.group === 'Stopped containers' ? ['saved inside this stopped container', 'I don’t need this container or files saved inside it, and I know they can’t be restored']
+    : ['image that no container uses', 'I can pull or build this image again if I need it']
   const go = async () => {
     setBusy(true)
     try {
@@ -22,12 +24,13 @@ export function RemoveDocker({ item, onClose }: { item: Item; onClose: (removed:
   }
   return (
     <Dialog title={`Remove ${item.name}?`} locked={busy} onClose={() => onClose(false)}>
-      <p><b>{size(item.bytes)}</b> {volume ? 'volume that no container uses' : 'image that no container uses'}</p>
+      <p><b>{size(item.bytes)}</b> {what}</p>
+      {item.group === 'Stopped containers' && <p className="dim">Its image and volumes stay. If nothing else uses them, you can remove them here afterwards.</p>}
       <code>Runs {item.command}</code>
       {error && <p className="note warn" role="alert">{error}</p>}
       <label className="check">
         <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
-        {volume ? 'I don’t need this data, and I know it can’t be restored' : 'I can pull or build this image again if I need it'}
+        {agree}
       </label>
       <div className="act">
         <button className="plain" disabled={busy} onClick={() => onClose(false)}>Cancel</button>

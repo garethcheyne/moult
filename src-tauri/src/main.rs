@@ -12,6 +12,7 @@ mod sync;
 mod tidy;
 mod update;
 mod users;
+mod watch;
 mod windows;
 
 use std::{
@@ -45,6 +46,11 @@ struct Settings {
     rules: moult_scan::Rules,
     #[serde(default)]
     tidy: tidy::Tidy,
+    #[serde(default)]
+    watch: watch::Watch,
+    /// When the watcher last looked at or said something.
+    #[serde(default)]
+    said: watch::Times,
 }
 
 #[derive(Default)]
@@ -69,8 +75,9 @@ struct App {
     hold: AtomicBool,
     /// The newer version the last look found.
     update: Mutex<Option<tauri_plugin_updater::Update>>,
-    /// What the look at sign-in found, for its prompt.
-    old: Mutex<tidy::Old>,
+    /// What the prompt has to say.
+    notes: Mutex<Vec<watch::Note>>,
+    watch: watch::Live,
 }
 
 #[derive(Serialize)]
@@ -239,7 +246,7 @@ fn main() {
     // The administrator's window sits beside the ordinary one.
     if !asked(users::FLAG) {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if !args.iter().any(|a| a == tidy::FLAG) {
+            if !args.iter().any(|a| a == tidy::FLAG || a == watch::FLAG) {
                 let _ = tidy::open(app, None);
             }
         }));
@@ -254,11 +261,24 @@ fn main() {
             } else if asked(tidy::FLAG) {
                 tidy::look(app.handle().clone(), !asked("--now"));
             } else {
-                tidy::open(app.handle(), None)?;
+                let watching = settings(app.handle()).watch.on && portable::folder().is_none();
+                if watching {
+                    watch::start(app.handle())?;
+                }
+                if !asked(watch::FLAG) {
+                    tidy::open(app.handle(), None)?;
+                } else if !watching {
+                    // Windows still starts it, though the settings are gone or damaged.
+                    let app = app.handle().clone();
+                    std::thread::spawn(move || app.exit(0));
+                }
             }
             Ok(())
         })
         .on_window_event(|w, e| {
+            if matches!(e, tauri::WindowEvent::Destroyed) && w.label() == "main" {
+                watch::rest(w.app_handle());
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
                 let state = w.state::<App>();
                 let why = if !state.hold.load(Ordering::Relaxed) {
@@ -283,8 +303,16 @@ fn main() {
             }
             handle_call(call)
         })
-        .run(tauri::generate_context!())
-        .expect("could not start Moult");
+        .build(tauri::generate_context!())
+        .expect("could not start Moult")
+        .run(|app, e| {
+            // The last window closed. With the icon there, Moult stays. Quit gives a code.
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = e {
+                if watch::running(app) && !app.state::<App>().watch.quit.load(Ordering::Relaxed) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
 
 fn handle_call(call: tauri::ipc::Invoke) -> bool {
@@ -344,8 +372,10 @@ fn handle_call(call: tauri::ipc::Invoke) -> bool {
         portable::portable,
         tidy::tidy,
         tidy::set_tidy,
-        tidy::tidy_found,
-        tidy::tidy_answer,
+        tidy::prompt_answer,
+        watch::watch,
+        watch::set_watch,
+        watch::prompt_notes,
         update::auto_update,
         update::set_auto_update,
         update::check_update,

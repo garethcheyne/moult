@@ -73,7 +73,7 @@
       { name: 'C:', label: '', kind: 'fixed', total: 930 * G, free: (930 - used) * G }, { name: 'D:', label: 'Backup', kind: 'fixed', total: 1863 * G, free: 742 * G },
       { name: 'E:', label: 'USB', kind: 'removable', total: 58 * G, free: 31 * G },
     ] }),
-    devices: () => [], tidy: () => ({ on: false, months: 3 }), auto_servers: () => false, auto_update: () => false, portable: () => false,
+    devices: () => [], tidy: () => ({ on: false, months: 3 }), auto_servers: () => false, auto_update: () => false, portable: () => false, text_size: () => 'medium',
     app_folders: () => [], watch: () => ({ on: false, low: { on: true, at: 20 }, fast: { on: true, at: 20 }, containers: { on: true, at: 30 }, disk: { on: true, at: 20 } }),
     scan: ({ channel }) => {
       emit(channel, [

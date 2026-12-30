@@ -116,13 +116,14 @@ pub fn open(app: &AppHandle, page: Option<&str>) -> tauri::Result<()> {
         Some(dir) => dir.join("window"),
         None => app.path().app_local_data_dir()?,
     };
-    or_beside(&folder, |folder| {
+    let window = or_beside(&folder, |folder| {
         let mut window = WebviewWindowBuilder::from_config(app, config)?.data_directory(folder);
         if let Some(page) = page {
             window = window.initialization_script(format!("window.moultPage = '{page}'"));
         }
         window.build()
     })?;
+    crate::text::fit(app, &window);
     Ok(())
 }
 
@@ -189,7 +190,10 @@ pub fn find(app: &AppHandle, months: u32) -> Option<Note> {
 pub fn prompt(app: &AppHandle, notes: Vec<Note>) -> tauri::Result<()> {
     let lines = if notes.len() > 1 { notes.len() as f64 } else { 0.0 };
     *app.state::<App>().notes.lock().unwrap() = notes;
-    let size = LogicalSize::new(420.0, 232.0 + 38.0 * lines);
+    let size = {
+        let zoom = settings(app).text.zoom();
+        LogicalSize::new(420.0 * zoom, (232.0 + 38.0 * lines) * zoom)
+    };
     if let Some(w) = app.get_webview_window(PROMPT) {
         w.destroy()?;
         // Its name is free a moment later.
@@ -211,6 +215,7 @@ pub fn prompt(app: &AppHandle, notes: Vec<Note>) -> tauri::Result<()> {
         .focused(false)
         .visible(false)
         .build()?;
+    crate::text::fit(app, &w);
     if let Some(m) = w.primary_monitor()? {
         let (area, outer) = (m.work_area(), w.outer_size()?);
         let gap = (16.0 * m.scale_factor()) as i32;

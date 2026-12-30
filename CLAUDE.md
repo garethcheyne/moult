@@ -19,6 +19,8 @@ shows what is safe to delete and what it costs to get back.
   for local accounts. Only `moult.exe --users`, a separate administrator window, can remove. Its real test makes
   and removes users, so it runs only on GitHub's throwaway PC (`MOULT_USER_TEST=1`), never on the owner's.
 - **Settings:** built-in rules can be turned off, and the user adds folders or names to treat as build output.
+- **Text size:** `text.rs` zooms the whole window (Small to Extra large), as the sizes in `styles.css` are fixed. Check a new
+  layout at Extra large in the smallest window: 760 × 560 there is only 585 × 431 to the page.
 - **Portable copy:** the same program with `portable.txt` beside it (`portable.rs`). Settings go in `Moult data`
   there. No sign-in check, and no self-update: it opens the download page.
 - **Drives:** lists fixed, USB and mapped network drives. Network drives are view only (the guard

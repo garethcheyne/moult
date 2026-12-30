@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ago, canAdd, easy, groups, size, total, type Item } from '../model'
-import { Named, Table, actionColumn, labelColumn, sizeColumn, type Column } from '../parts/Table'
+import { Named, Project, Table, actionColumn, labelColumn, sizeColumn, type Column } from '../parts/Table'
 import type { Ctx } from '../parts/ui'
 
 const FIRST = 6
@@ -12,7 +12,7 @@ export function CachesPage({ items, scanning, roots, selected, toggleItems, setI
   const shared = items.filter((i) => i.shared).reduce((n, i) => n + i.bytes, 0)
   const name: Column<Item> = {
     title: 'Name', sort: (i) => i.name.toLowerCase(),
-    cell: (i) => <Named name={i.name} notes={[
+    cell: (i) => <Named name={<Project name={i.name} />} notes={[
       i.note,
       i.shared && 'shared with other folders, so removing it frees little',
       i.elsewhere >= 2 ** 20 && `${size(i.elsewhere)} more is shared with other folders, so it stays`,

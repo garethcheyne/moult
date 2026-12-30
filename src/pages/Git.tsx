@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { HostIcon } from '../parts/HostIcon'
 import { ago, places, size, total, type Item, type Kind, type Repo } from '../model'
 import { PushMany } from '../dialogs/Push'
-import { Named, Table, actionColumn, sizeColumn, type Column } from '../parts/Table'
+import { Named, Project, Table, actionColumn, sizeColumn, type Column } from '../parts/Table'
 import { Dot, type Ctx } from '../parts/ui'
 
 /** Compares the repositories once the page is first opened, and keeps the answers. */
@@ -103,7 +103,7 @@ export function GitPage({ repos, setRepos, checking, version, roots, items, menu
   type Row = (typeof shown)[number]
   const name: Column<Row> = {
     title: 'Name', sort: (r) => r.name.toLowerCase(),
-    cell: (r) => <Named name={r.name} notes={[...r.reasons, total(r.build) >= 2 ** 20 && `${size(total(r.build))} of build files can go`]} />,
+    cell: (r) => <Named name={<Project name={r.name} />} notes={[...r.reasons, total(r.build) >= 2 ** 20 && `${size(total(r.build))} of build files can go`]} />,
   }
   const branch: Column<Row> = { title: 'Branch', width: 150, extra: true, sort: (r) => r.branch ?? '', cell: (r) => r.branch }
   const last: Column<Row> = { title: 'Last commit', width: 128, sort: (r) => r.lastCommit ?? 0, cell: (r) => (r.lastCommit !== null ? ago(r.lastCommit) : '') }

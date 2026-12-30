@@ -1,5 +1,5 @@
 import { WORTH, ago, size, total, type Item } from '../model'
-import { Named, Table, labelColumn, sizeColumn } from '../parts/Table'
+import { Named, Project, Table, labelColumn, sizeColumn } from '../parts/Table'
 import type { Ctx } from '../parts/ui'
 
 export type TidySettings = { on: boolean; months: number }
@@ -24,7 +24,7 @@ export function TidyPage({ items, scanning, tidy, setTidy, portable, watching, s
         <header><h2>{items.length ? `${size(total(items))} in ${items.length} old build folder${items.length > 1 ? 's' : ''}` : scanning ? 'Looking for old projects…' : 'Nothing old here'}</h2></header>
         {items.length > 0
           ? <Table label="Old build folders" rows={[...items].sort((a, b) => b.bytes - a.bytes)} id={(i) => i.id} first={25} columns={[
-            { title: 'Project', sort: (i) => i.name.toLowerCase(), cell: (i) => <Named name={i.name} notes={[i.group, i.note]} /> },
+            { title: 'Project', sort: (i) => i.name.toLowerCase(), cell: (i) => <Named name={<Project name={i.name} />} notes={[i.group, i.note]} /> },
             labelColumn<Item>((i) => i.safety),
             { title: 'Last active', width: 128, extra: true, sort: (i) => i.lastActive ?? 0, cell: (i) => (i.lastActive !== null ? ago(i.lastActive) : '') },
             sizeColumn<Item>((i) => i.bytes),

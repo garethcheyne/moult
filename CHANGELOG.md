@@ -6,6 +6,13 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+### New
+- Choose the text size in Settings, under General: Small, Medium, Large or Extra large. It scales everything in Moult's windows.
+
+### Improved
+- Text and spacing are tighter, so more fits on each page. Large is about the size it was before.
+- A long project name stays on one line, and its last folder always shows. Point at it to read the whole path.
+
 ## [2026.12.31.3]
 
 ### New

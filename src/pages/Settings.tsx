@@ -6,6 +6,9 @@ import { Named, Table, actionColumn, labelColumn, type Column } from '../parts/T
 import { Watching, type Watched } from './Watching'
 import type { Updates } from '../updates'
 
+type TextSize = 'small' | 'medium' | 'large' | 'extra-large'
+const SIZES: [TextSize, string][] = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['extra-large', 'Extra large']]
+
 export type SettingsTab = 'general' | 'watch' | 'build' | 'caches'
 export const SETTINGS_TABS: [SettingsTab, string][] = [['general', 'General'], ['watch', 'Watching'], ['build', 'Build folders'], ['caches', 'Caches']]
 
@@ -22,6 +25,12 @@ export function SettingsPage({ tab, portable, watch, setWatch, roots, setRoots, 
   const [rules, setRules] = useState<AllRules | null>(null)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
+  const [text, setText] = useState<TextSize | null>(null)
+  useEffect(() => void invoke<TextSize>('text_size').then(setText, (e) => setError(String(e))), [])
+  const resize = (size: TextSize) => {
+    setError('')
+    void invoke('set_text_size', { size }).then(() => setText(size), (e) => setError(String(e)))
+  }
   useEffect(() => void invoke<AllRules>('rules').then(setRules, (e) => setError(String(e))), [])
   // Each change starts from what the one before it saved, however quickly they follow.
   const saved = useRef<Promise<AllRules | null>>(Promise.resolve(null))
@@ -52,7 +61,14 @@ export function SettingsPage({ tab, portable, watch, setWatch, roots, setRoots, 
     return (
       <div className="help">
         {oops}
-        <h2>Project folders</h2>
+        <h2>Text size</h2>
+        <div className="sizes">
+          <div className="tabs" role="group" aria-label="Text size">
+            {SIZES.map(([size, name]) => <button key={size} aria-pressed={text === size} onClick={() => resize(size)}>{name}</button>)}
+          </div>
+          <span className="dim">Changes everything in Moult’s windows.</span>
+        </div>
+        <h2 className="group">Project folders</h2>
         <p>Moult searches these, and everything inside them, for build folders and Git repositories.</p>
         <div>
           {roots.map((r) => <div className="row two" key={r}><code>{r}</code><button aria-label={`Remove ${r}`} onClick={() => setRoots(roots.filter((x) => x !== r))}>Remove</button></div>)}

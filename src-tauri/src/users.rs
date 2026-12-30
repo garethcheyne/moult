@@ -145,7 +145,7 @@ pub fn open(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         Some(dir) => dir.join("window-admin"),
         None => app.path().app_local_data_dir()?.join("admin"),
     };
-    crate::tidy::or_beside(&data, |data| {
+    let window = crate::tidy::or_beside(&data, |data| {
         WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::default())
             .initialization_script("window.moultPage = 'users'")
             .title("Moult: user profiles, as administrator")
@@ -154,6 +154,7 @@ pub fn open(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             .data_directory(data)
             .build()
     })?;
+    crate::text::fit(app, &window);
     Ok(())
 }
 

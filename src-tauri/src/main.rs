@@ -9,6 +9,7 @@ mod network;
 mod portable;
 mod rules;
 mod sync;
+mod text;
 mod tidy;
 mod update;
 mod users;
@@ -42,6 +43,8 @@ struct Settings {
     /// Set to not connect to servers for the dashboard until asked.
     #[serde(default)]
     skip_servers: bool,
+    #[serde(default)]
+    text: text::TextSize,
     #[serde(default)]
     rules: moult_scan::Rules,
     #[serde(default)]
@@ -370,6 +373,8 @@ fn handle_call(call: tauri::ipc::Invoke) -> bool {
         rules::auto_servers,
         rules::set_auto_servers,
         portable::portable,
+        text::text_size,
+        text::set_text_size,
         tidy::tidy,
         tidy::set_tidy,
         tidy::prompt_answer,

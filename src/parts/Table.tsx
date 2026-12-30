@@ -96,7 +96,7 @@ export function Table<T>({ label, rows, id, columns, check, onMenu, first = Infi
 }
 
 /** A name, with what there is to say about it below. Empty notes are left out. */
-export function Named({ name, tags, notes = [], path }: { name: string; tags?: ReactNode; notes?: (string | false | null | undefined)[]; path?: string | null }) {
+export function Named({ name, tags, notes = [], path }: { name: ReactNode; tags?: ReactNode; notes?: (string | false | null | undefined)[]; path?: string | null }) {
   const text = notes.filter(Boolean).join(' · ')
   return (
     <>
@@ -105,6 +105,12 @@ export function Named({ name, tags, notes = [], path }: { name: string; tags?: R
       {path && <span className="path">{path}</span>}
     </>
   )
+}
+
+/** A project's folder. The folders above it are faint, and shortened first when there's no room. */
+export function Project({ name }: { name: string }) {
+  const at = name.lastIndexOf('/') + 1
+  return at ? <span className="project" title={name}><span className="above">{name.slice(0, at)}</span><span>{name.slice(at)}</span></span> : name
 }
 
 export const labelColumn = <T,>(kind: (row: T) => Kind): Column<T> => ({ title: 'Label', width: 164, cell: (r) => <Label kind={kind(r)} />, sort: (r) => kind(r) })

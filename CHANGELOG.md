@@ -6,6 +6,8 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+## [2026.12.31.3]
+
 ### New
 - Moult can stay by the clock and watch for you. Turn it on in Settings, under Watching. It tells you when a drive runs low or fills quickly, when Docker containers have sat stopped for weeks, when Docker's disk can shrink, and when old projects have build folders to clear. It's off until you choose it, and never deletes anything by itself.
 - The Docker page lists stopped containers, how long ago they stopped and what they were made from. You remove them one at a time.

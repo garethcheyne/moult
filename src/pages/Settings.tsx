@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AddRule } from '../dialogs/AddRule'
 import type { AllRules, Builtin, Rules, Safety } from '../model'
 import { Named, Table, actionColumn, labelColumn, type Column } from '../parts/Table'
@@ -21,16 +21,25 @@ export function SettingsPage({ tab, roots, setRoots, updates, servers, onChanged
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => void invoke<AllRules>('rules').then(setRules, (e) => setError(String(e))), [])
-  const change = async (edit: (r: Rules) => Rules) => {
-    if (!rules) return
-    const { builtin: _, ...now } = rules
+  // Each change starts from what the one before it saved, however quickly they follow.
+  const saved = useRef<Promise<AllRules | null>>(Promise.resolve(null))
+  const change = (edit: (r: Rules) => Rules) => {
+    if (!rules) return Promise.resolve()
     setError('')
-    try {
-      setRules(await invoke<AllRules>('set_rules', { rules: edit(now) }))
-      onChanged()
-    } catch (e) {
-      setError(String(e))
-    }
+    const next = saved.current.then(async (last) => {
+      const { builtin: _, ...now } = last ?? rules
+      try {
+        const done = await invoke<AllRules>('set_rules', { rules: edit(now) })
+        setRules(done)
+        onChanged()
+        return done
+      } catch (e) {
+        setError(String(e))
+        return last
+      }
+    })
+    saved.current = next
+    return next.then(() => {})
   }
   const addRoot = async () => {
     const p = await invoke<string | null>('pick_folder')

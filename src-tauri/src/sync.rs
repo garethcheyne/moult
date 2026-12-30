@@ -6,7 +6,16 @@ use std::path::Path;
 use moult_scan::repos::{run_git, Push};
 
 pub fn fetch(path: &Path) -> Result<(), String> {
-    match run_git(path, &["fetch", "--all", "--quiet", "--no-recurse-submodules"], 300) {
+    // Fetching needs none of the repository's hooks, which are programs too.
+    let args = [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "fetch",
+        "--all",
+        "--quiet",
+        "--no-recurse-submodules",
+    ];
+    match run_git(path, &args, 300) {
         Some((true, _)) => Ok(()),
         Some((_, why)) => Err(explain(&why)),
         None => Err("The remote took too long to answer.".into()),

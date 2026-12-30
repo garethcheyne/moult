@@ -1,7 +1,7 @@
 //! Removing people who no longer use this PC. That needs an administrator, so it has a window of
 //! its own, `moult.exe --users`, and the rest of Moult never runs as one.
 
-use std::path::PathBuf;
+use std::{fs, path::Path};
 
 use moult_clean::Outcome;
 use moult_scan::{
@@ -17,6 +17,8 @@ use crate::{handle, portable, App};
 
 pub const FLAG: &str = "--users";
 pub const WINDOW: &str = "users";
+/// All the administrator window may ask for.
+pub const COMMANDS: &[&str] = &["pc_users", "user_size", "remove_users", "stop_and_close"];
 
 #[derive(Serialize)]
 pub struct Report {
@@ -29,8 +31,8 @@ pub struct Report {
 #[derive(Serialize)]
 pub struct Held {
     bytes: u64,
-    /// What is in the folders people keep their own files in.
-    personal: Vec<(&'static str, u64)>,
+    /// What is in each place that can hold someone's own files, `Other folders` last.
+    personal: Vec<(String, u64)>,
     unreadable: u64,
 }
 
@@ -70,23 +72,45 @@ pub fn user_size(window: WebviewWindow, sid: String) -> Result<Held, String> {
         .into_iter()
         .find(|u| u.sid == sid)
         .ok_or("Windows no longer lists them.")?;
-    let at = |p: PathBuf| {
-        if p.is_dir() {
-            size::dir(&p, &Progress::default())
-        } else {
-            size::Size::default()
-        }
+    held(&user.folder).map_err(|e| format!("Windows didn’t open their folder: {e}"))
+}
+
+fn held(folder: &Path) -> std::io::Result<Held> {
+    const OWN: &[&str] = &["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"];
+    let mut out = Held {
+        bytes: 0,
+        personal: Vec::new(),
+        unreadable: 0,
     };
-    let all = at(user.folder.clone());
-    Ok(Held {
-        bytes: all.bytes,
-        personal: ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"]
-            .into_iter()
-            .map(|n| (n, at(user.folder.join(n)).bytes))
-            .filter(|(_, b)| *b > 0)
-            .collect(),
-        unreadable: all.unreadable,
-    })
+    let mut other = 0;
+    for e in fs::read_dir(folder)? {
+        let Some((name, meta)) = e.ok().and_then(|e| Some((e.file_name(), e.metadata().ok()?))) else {
+            out.unreadable += 1;
+            continue;
+        };
+        if meta.is_symlink() {
+            continue;
+        }
+        let s = if meta.is_dir() {
+            size::dir(&folder.join(&name), &Progress::default())
+        } else {
+            size::file(&meta)
+        };
+        out.bytes += s.bytes;
+        out.unreadable += s.unreadable;
+        let name = name.to_string_lossy().into_owned();
+        let lower = name.to_lowercase();
+        // OneDrive at work is called `OneDrive - Company`, and often holds Desktop and Documents.
+        if OWN.iter().any(|o| o.eq_ignore_ascii_case(&name)) || lower.starts_with("onedrive") {
+            out.personal.push((name, s.bytes));
+        } else if lower != "appdata" && !lower.starts_with("ntuser.") {
+            other += s.bytes;
+        }
+    }
+    out.personal.sort_by_key(|(_, b)| std::cmp::Reverse(*b));
+    out.personal.push(("Other folders".into(), other));
+    out.personal.retain(|(_, b)| *b > 0);
+    Ok(out)
 }
 
 /// Removes them one after another. The user has typed this PC's name.
@@ -129,4 +153,31 @@ pub fn open(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .data_directory(data)
         .build()?;
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_outside_the_usual_folders_are_named() {
+        let t = tempfile::tempdir().unwrap();
+        for f in [
+            "OneDrive - Corp/Documents/a",
+            "Documents/b",
+            "source/c",
+            "AppData/d",
+            "NTUSER.DAT",
+        ] {
+            let p = t.path().join(f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "12345").unwrap();
+        }
+        let h = held(t.path()).unwrap();
+        let names: Vec<_> = h.personal.iter().map(|(n, b)| (n.as_str(), *b)).collect();
+        assert_eq!((h.bytes, names.len()), (25, 3));
+        for n in ["OneDrive - Corp", "Documents", "Other folders"] {
+            assert!(names.contains(&(n, 5)), "{names:?}");
+        }
+    }
 }

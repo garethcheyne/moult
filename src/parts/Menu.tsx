@@ -7,8 +7,10 @@ export type Target = {
   bytes: number
   folder: boolean
   item?: Item
-  /** A repository, and what the user was told isn’t on its remote. */
+  /** A repository that can go, and everything the user was told is only here. */
   repo?: string[]
+  /** What would be lost with it. */
+  risks?: string[]
 }
 export type MenuAt = { x: number; y: number; target: Target }
 

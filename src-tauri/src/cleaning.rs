@@ -16,27 +16,20 @@ use moult_clean::{
 use moult_scan::{Area, Item, Progress};
 use tauri::{ipc::Channel, AppHandle, State};
 
-use crate::{handle, settings, App};
+use crate::{handle, load, App};
 
 /// Deletes the named items, reporting each one as it ends.
 #[tauri::command(async)]
 pub fn clean(app: AppHandle, state: State<App>, ids: HashSet<String>, channel: Channel<Outcome>) -> Result<(), String> {
-    let progress = Arc::new(Progress::default());
-    {
-        let mut running = state.clean.lock().unwrap();
-        if running.is_some() {
-            return Err("Moult is already cleaning.".into());
-        }
-        *running = Some(progress.clone());
-    }
+    let only = Only::new(&state)?;
+    let rules = load(&app)?.rules;
     let items: Vec<Item> = {
         let found = state.found.lock().unwrap();
         ids.iter().filter_map(|id| found.get(id).cloned()).collect()
     };
-    moult_clean::clean(&items, &settings(&app).rules, &progress, &|o| {
+    moult_clean::clean(&items, &rules, &only.progress, &|o| {
         let _ = channel.send(o);
     });
-    *state.clean.lock().unwrap() = None;
     Ok(())
 }
 
@@ -56,24 +49,32 @@ pub fn docker_remove(state: State<App>, id: String) -> Result<Outcome, String> {
 }
 
 /// Marks Moult as cleaning until dropped, so nothing else starts.
-pub struct Only<'a>(&'a App);
+pub struct Only<'a> {
+    app: &'a App,
+    progress: Arc<Progress>,
+}
 impl<'a> Only<'a> {
     pub fn new(app: &'a App) -> Result<Self, String> {
         let mut running = app.clean.lock().unwrap();
-        if running.is_some() {
-            return Err("Moult is already cleaning.".into());
+        // A list is removed one by one, and closing must not let the next one start.
+        if app.closing.load(Ordering::Relaxed) {
+            return Err("Moult is closing.".into());
         }
-        *running = Some(Arc::default());
-        Ok(Self(app))
+        if running.is_some() {
+            return Err("Moult is still working on something else. Try again when it’s finished.".into());
+        }
+        let progress = Arc::new(Progress::default());
+        *running = Some(progress.clone());
+        Ok(Self { app, progress })
     }
     pub fn cancelled(&self) -> bool {
-        self.0.clean.lock().unwrap().as_ref().is_some_and(|p| p.is_cancelled())
+        self.progress.is_cancelled()
     }
 }
 impl Drop for Only<'_> {
     fn drop(&mut self) {
-        self.0.hold.store(false, Ordering::Relaxed);
-        *self.0.clean.lock().unwrap() = None;
+        self.app.hold.store(false, Ordering::Relaxed);
+        *self.app.clean.lock().unwrap() = None;
     }
 }
 
@@ -84,12 +85,17 @@ pub fn compact_plan() -> Result<Plan, String> {
 }
 
 /// Stops Docker, compacts its disk and starts it again. `agreed` holds the other
-/// Linux systems the user was told would stop.
+/// Linux systems the user was told would stop, and `lost` the containers they were told would go.
 #[tauri::command(async)]
-pub fn compact(state: State<App>, agreed: Vec<String>, channel: Channel<Step>) -> Result<Compacted, String> {
+pub fn compact(
+    state: State<App>,
+    agreed: Vec<String>,
+    lost: Vec<String>,
+    channel: Channel<Step>,
+) -> Result<Compacted, String> {
     let _only = Only::new(&state)?;
     state.hold.store(true, Ordering::Relaxed);
-    moult_clean::docker::compact(&agreed, &|s| {
+    moult_clean::docker::compact(&agreed, &lost, &|s| {
         let _ = channel.send(s);
     })
 }
@@ -104,11 +110,15 @@ pub fn cancel_clean(state: State<App>) {
 /// Finishes what has started, skips the rest, and closes the window.
 #[tauri::command(async)]
 pub fn stop_and_close(window: tauri::WebviewWindow, state: State<App>) -> Result<(), String> {
+    state.closing.store(true, Ordering::Relaxed);
     cancel_clean(state.clone());
     while state.clean.lock().unwrap().is_some() {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    window.destroy().map_err(|e| e.to_string())
+    window.destroy().map_err(|e| {
+        state.closing.store(false, Ordering::Relaxed);
+        e.to_string()
+    })
 }
 
 /// An error says why this can't be deleted.
@@ -140,9 +150,8 @@ pub fn take(
     path: PathBuf,
     for_good: bool,
 ) -> Result<Outcome, String> {
-    if state.clean.lock().unwrap().is_some() {
-        return Err("Wait for cleaning to finish.".into());
-    }
+    // Until it's done, so closing the window asks first and no update installs meanwhile.
+    let _only = Only::new(state)?;
     let size = fs::symlink_metadata(&path)
         .map(|m| if m.is_file() { m.len() } else { 0 })
         .unwrap_or(0);
@@ -171,7 +180,12 @@ pub fn take(
         let mut trees = state.trees.lock().unwrap();
         let drive = path.to_string_lossy().get(..2).unwrap_or_default().to_uppercase();
         if let Some(t) = trees.get_mut(&drive) {
-            Arc::make_mut(t).forget(&path, size);
+            let tree = Arc::make_mut(t);
+            if for_good {
+                tree.forget(&path, size);
+            } else {
+                tree.recycle(&path, size);
+            }
         }
     }
     Ok(done)

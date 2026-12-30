@@ -82,8 +82,13 @@ export function ServerPage({ device, ctx, onRemoved, onChanged }: { device: Devi
   const copy = (path: string) => {
     navigator.clipboard.writeText(path).then(() => setSaid(`Copied ${path}`), () => setSaid('Couldn’t copy the path'))
   }
+  const go = (disk: string) => {
+    // What is ticked on another disk would be out of sight.
+    if (disk !== at) setFiles(new Map())
+    setAt(disk)
+  }
   const show = (path: string | null, on = at) => {
-    setAt(on)
+    go(on)
     setStart(path ?? undefined)
     setTab('folders')
   }
@@ -128,12 +133,12 @@ export function ServerPage({ device, ctx, onRemoved, onChanged }: { device: Devi
             ? <button onClick={() => invoke('cancel_device')}>Stop</button>
             : <button disabled={!look && !error} onClick={() => (look && at ? measure(at) : open())}>{look ? 'Scan again' : 'Try again'}</button>} />
         {error && <p className="note" role="alert">{error}</p>}
-        {look && tab === 'overview' && <Overview look={look} user={device.user} disks={disks} ticked={ticked} setItems={cleaning ? setItems : undefined} offered={offered} measure={(d) => { setAt(d); void measure(d) }} show={show} />}
+        {look && tab === 'overview' && <Overview look={look} user={device.user} disks={disks} ticked={ticked} setItems={cleaning ? setItems : undefined} offered={offered} measure={(d) => { go(d); void measure(d) }} show={show} />}
         {look && disk && tab !== 'overview' && (
           <>
             {look.disks.length > 1 && (
               <div className="tabs disks" role="group" aria-label="Disk">
-                {look.disks.map((d) => <button key={d.path} aria-pressed={d.path === at} onClick={() => { setStart(undefined); setAt(d.path) }}>{d.path} <small className="dim">{size(d.used)}</small></button>)}
+                {look.disks.map((d) => <button key={d.path} aria-pressed={d.path === at} onClick={() => { setStart(undefined); go(d.path) }}>{d.path} <small className="dim">{size(d.used)}</small></button>)}
               </div>
             )}
             {now?.state === 'reading' && <progress aria-label={`Reading ${at}`} max={disk.used} value={now.bytes || undefined} />}
@@ -258,7 +263,11 @@ function Files({ place, version, copy, onMenu, picked, setPicked }: {
     <div>
       <div className="top">
         <h2>The {files.length} biggest files, {size(files.reduce((n, f) => n + f.bytes, 0))}</h2>
-        <input type="search" aria-label="Search files" placeholder="Search names or folders" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="search" aria-label="Search files" placeholder="Search names or folders" value={query} onChange={(e) => {
+          setQuery(e.target.value)
+          // A search must never hide something about to be deleted.
+          if (picked.size) setPicked?.(new Map())
+        }} />
       </div>
       <Table label="Biggest files" rows={shown} id={(f) => f.path} check={check} onMenu={(e, f) => onMenu(e, { path: f.path, name: f.name, bytes: f.bytes, folder: false })} columns={[
         { title: 'Name', sort: (f) => f.name.toLowerCase(), cell: (f) => <Named name={f.name} path={parentOf(f.path)} notes={setPicked ? [blocked[f.path] ?? careful(f.path, undefined)] : []} /> },

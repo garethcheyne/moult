@@ -44,6 +44,7 @@ shows what is safe to delete and what it costs to get back.
 
 - `crates/moult-scan/`: the scanner. Only reads. `projects.rs` holds the build folder
   rules, `caches.rs` the cache locations, `docker.rs` Docker and its virtual disk.
+- `crates/moult-scan/src/inside.rs`: what would be lost inside a build folder: other repositories, Terraform state.
 - `crates/moult-scan/src/rules.rs`: which built-in rules are off, and the user's own. `src-tauri/src/rules.rs`
   checks and saves them.
 - `crates/moult-scan/src/tree.rs`: the whole-drive walk, without administrator rights.
@@ -92,7 +93,8 @@ shows what is safe to delete and what it costs to get back.
 - Versions are `yyyy.mm.dd.build`, chosen by the owner. Tauri gets `2026.12.30+1` for `2026.12.30.1`;
   `shown` in `model.ts` turns it back. Local builds stay 0.1.0, so they're offered the newest release.
 - An update must be signed for the version it claims (`requireSignedVersion`). It never installs while
-  cleaning. The private key is the secret `TAURI_SIGNING_PRIVATE_KEY`, never in the repository.
+  cleaning. The release signs in its own job, after the build, so no build script can read the key;
+  `version.mjs check` then proves installed copies would accept it. The private key is the secret `TAURI_SIGNING_PRIVATE_KEY`, never in the repository.
 - Space inside Docker's virtual disk is shown apart from drive space: removing images or
   build cache frees nothing in Windows until the disk is compacted.
 - node_modules files hard-linked to the pnpm store count once, under the store.
@@ -102,14 +104,18 @@ shows what is safe to delete and what it costs to get back.
   in, running a service, damaged or outside `C:\Users` is locked, and is looked up again just before removal.
 - No tray icon: closing the window quits. While it cleans, closing asks first (`Closing.tsx`); while Docker is
   compacted or a user removed, it refuses and says why.
-- Moult's main window never runs as administrator.
-- Every build folder must pass `guard::check` just before deletion, as the user's own rules can name any folder.
+- Moult's main window never runs as administrator. The administrator window answers only `users::COMMANDS`.
+- A settings file that can't be read is never replaced. Read and write them only with `load` and `write` in `main.rs`.
+- Everything must pass `guard::check` just before deletion, caches and each old Temp entry too: the user's own
+  rules and tools' settings can name any folder.
+- A build folder holding another repository with unsaved work, or Terraform state, is never a quick clean (`inside::loss`).
+- Git runs a repository's own programs (filters, fsmonitor, hooks). Look with `own_programs` before asking it anything.
 - Committed files, or a common name such as `build` that Git doesn't ignore, always mean
   "Check first". Volumes are never added in bulk.
 - Docker is never started by a scan.
 - Compacting: trim inside the disk, stop Docker Desktop, `wsl --shutdown`, compact, start
   Docker and the same containers again, whatever failed. WSL holds every disk until all of
-  WSL stops, so other running Linux systems are named first. No administrator is needed.
+  WSL stops, so other running Linux systems, and `--rm` containers, are named first. No administrator is needed.
 - Every list is a sortable `Table` (`parts/Table.tsx`). What can't be ticked shows a lock, not a
   greyed tick box. Actions on what is ticked sit in the bottom bar.
 - A repository is "in sync" only if the remote, asked at that moment (`ls-remote`), has every
@@ -121,14 +127,16 @@ shows what is safe to delete and what it costs to get back.
   passphrases are never saved. Moult's key is sealed with Windows DPAPI for this account.
 - Deleting on a server: cleaning must be on for it, the user sees the exact command and types the
   server's name, and the backend checks all three again. The path must pass `server::guard` and
-  `Facts::check`. The script refuses links and anything open, and `find -xdev` stays on one disk.
+  `Facts::check`. The script enters the parent folder with `cd -P`, refuses links and anything open (also by
+  device and inode, as containers use other paths), and `find -xdev` stays on one disk.
 - Commands `moult-remote` sends only read; all commands use POSIX `sh`, and quote every path with `quote`.
 - Paths starting with `/` belong to a server: joined with `/`, and case matters.
 - "Select all" skips files that may hold something precious (`careful` in `model.ts`).
 - Nothing inside `.git`, `.ssh` or Windows' saved sign-ins can be deleted.
 - Cleaning takes item IDs, never paths. Each item is labelled again just before removal.
 - Right-click deletes take a path, which must pass `guard::check` and be confirmed.
-- A folder is renamed before deletion, which Windows refuses while files in it are open.
+- A folder is renamed before deletion, which Windows refuses while files in it are open. What a person picked is
+  renamed to `.moult-deleting-…` (`PICKED`), and gets its name back if deleting stops partway.
 - "Check first" items can't be ticked for cleaning; the user removes them one at a time, from
   the right-click menu or a Docker row's Remove button. Files on the Biggest files page can. The one exception is `pnpm store prune`, which keeps everything still in use.
 - Never test cleaning on the owner's real folders. Use temporary ones.

@@ -222,15 +222,15 @@ mod real {
     }
 
     /// Accounts that Windows services sign in with, in lower case.
-    fn service_accounts() -> HashSet<String> {
-        let Ok(all) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SYSTEM\CurrentControlSet\Services") else {
-            return HashSet::new();
-        };
-        all.enum_keys()
-            .flatten()
+    fn service_accounts() -> std::io::Result<HashSet<String>> {
+        let all = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SYSTEM\CurrentControlSet\Services")?;
+        let names = all.enum_keys().collect::<Result<Vec<_>, _>>()?;
+        // Windows closes a few of its own to everyone, and most have no account.
+        Ok(names
+            .iter()
             .filter_map(|k| all.open_subkey(k).ok()?.get_value::<String, _>("ObjectName").ok())
             .map(|n| n.to_lowercase())
-            .collect()
+            .collect())
     }
 
     /// One line of Windows' list.
@@ -326,8 +326,13 @@ mod real {
             if let Some((domain, n)) = &found {
                 forms.push(format!(r"{domain}\{n}").to_lowercase());
             }
-            // Also `name@company.com`.
-            forms.iter().any(|x| f.services.contains(x)) || f.services.iter().any(|s| s.starts_with(&format!("{n}@")))
+            // Also `name@company.com` and `company.com\name`, whose short form isn't known here.
+            let long = |s: &String| {
+                s.starts_with(&format!("{n}@"))
+                    || s.split_once('\\')
+                        .is_some_and(|(d, u)| d.contains('.') && d != "." && u == n)
+            };
+            forms.iter().any(|x| f.services.contains(x)) || f.services.iter().any(long)
         };
         let shared = |a: &&Entry| a.sid != e.sid && (a.folder.starts_with(&e.folder) || same(&a.folder, &e.folder));
         let reserved =
@@ -393,10 +398,10 @@ mod real {
             home: expand(&home),
             signed_in: RegKey::predef(HKEY_USERS)
                 .enum_keys()
-                .flatten()
-                .map(|k| k.to_lowercase())
-                .collect(),
-            services: service_accounts(),
+                .map(|k| k.map(|k| k.to_lowercase()))
+                .collect::<Result<_, _>>()
+                .map_err(oops)?,
+            services: service_accounts().map_err(oops)?,
             machine: machine().ok_or_else(hidden)?,
             locals: locals().ok_or_else(hidden)?,
             computer: computer(),
@@ -446,6 +451,7 @@ mod real {
                     r".\runner".to_string(),
                     r"corp\robot".into(),
                     "mail@corp.example".into(),
+                    r"corp.example\backup".into(),
                 ]
                 .into(),
                 machine: PC.into(),
@@ -516,7 +522,7 @@ mod real {
                 one(&entry(&format!("{PC}-1050"), r"C:\Users\old")).account,
                 Account::Missing
             );
-            for name in ["robot", "mail"] {
+            for name in ["robot", "mail", "backup"] {
                 let u = judge(
                     &e,
                     std::slice::from_ref(&e),

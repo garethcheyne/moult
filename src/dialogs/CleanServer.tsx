@@ -99,7 +99,7 @@ export function AllowCleaning({ device, onClose }: { device: Device; onClose: (d
   return (
     <Dialog title={`Allow cleaning on ${device.name}?`} locked={busy} onClose={() => onClose()}>
       <p>You can then delete known caches, and files and folders you pick. Nothing is deleted now.</p>
-      <p>Before anything goes, Moult shows the exact commands and asks you to type the server’s name. It refuses system folders, databases, container storage, keys, and anything a program has open.</p>
+      <p>Before anything goes, Moult shows the exact commands and asks you to type the server’s name. It refuses system folders, databases, container storage, keys, and anything a program has open. It can only see every program if it signs in as an administrator.</p>
       <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />I know deleting on a server can’t be undone</label>
       {error && <p className="note warn" role="alert">{error}</p>}
       <div className="act">

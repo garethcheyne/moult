@@ -10,17 +10,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use moult_scan::{
-    users::{elevated, listed, users, Account, User},
-    REMOVING,
-};
+use moult_scan::users::{elevated, listed, users, Account, User};
 use windows_sys::Win32::{
     Foundation::{GetLastError, ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION},
     NetworkManagement::NetManagement::NetUserDel,
     UI::{Shell::DeleteProfileW, WindowsAndMessaging::SW_SHOWNORMAL},
 };
 
-use crate::{holders::holders, memory::launch, Outcome, Status, Tally};
+use crate::{holders::holders, memory::launch, running, Outcome, Status, Tally, PICKED};
 
 const SETTLE: Duration = Duration::from_secs(15);
 
@@ -82,7 +79,7 @@ fn try_remove(sid: &str, account: bool) -> Result<Option<String>, String> {
     // Windows has let go of the user by now, so whatever it missed is an ordinary folder.
     if user.folder.exists() {
         let rest = Tally::default();
-        let whole = crate::remove(&user.folder, &rest).is_ok() && rest.result().0 == Status::Cleaned;
+        let whole = crate::remove(&user.folder, PICKED, &rest).is_ok() && rest.result().0 == Status::Cleaned;
         if !whole {
             return Ok(Some(format!(
                 "Windows removed the user, but some files are still in {}{}",
@@ -133,8 +130,14 @@ fn unused(folder: &Path) -> Result<(), String> {
     if !folder.exists() {
         return Ok(());
     }
+    if let Some(busy) = running(folder) {
+        let what = busy.strip_prefix(folder).unwrap_or(&busy).display();
+        return Err(format!(
+            "{what} in their folder is running. Close it, or restart the PC, and try again."
+        ));
+    }
     let name = folder.file_name().unwrap_or_default().to_string_lossy();
-    let aside = folder.with_file_name(format!("{REMOVING}{}-{name}", std::process::id()));
+    let aside = folder.with_file_name(format!("{PICKED}{}-{name}", std::process::id()));
     // Windows can take a while to let go of someone who has just signed out.
     let end = Instant::now() + SETTLE;
     while let Err(e) = fs::rename(folder, &aside) {

@@ -10,10 +10,10 @@ use std::{
 use rayon::prelude::*;
 
 use crate::{
-    millis,
+    drive_kind, millis,
     rules::{Builtin, Rules},
     size::{self, Size},
-    Area, Clean, Event, Item, Progress,
+    Area, Clean, DriveKind, Event, Item, Progress,
     Safety::{self, *},
     REMOVING,
 };
@@ -77,13 +77,17 @@ fn known(home: &Path, local: &Path) -> Vec<Cache> {
         next,
         Some("bun pm cache rm"),
     );
-    add(
-        "Deno",
-        var("DENO_DIR").unwrap_or_else(|| local.join("deno")),
-        Download,
-        "Downloads on next run",
-        None,
-    );
+    // Not the whole folder: `location_data` holds the databases and saved data of Deno programs.
+    let deno = var("DENO_DIR").unwrap_or_else(|| local.join("deno"));
+    for (name, dir) in [
+        ("Deno: npm packages", "npm"),
+        ("Deno: modules", "remote"),
+        ("Deno: older modules", "deps"),
+        ("Deno: registries", "registries"),
+        ("Deno: compiled code", "gen"),
+    ] {
+        add(name, deno.join(dir), Download, "Downloads on next run", None);
+    }
     add(
         "Playwright browsers",
         var("PLAYWRIGHT_BROWSERS_PATH").unwrap_or_else(|| local.join("ms-playwright")),
@@ -253,13 +257,13 @@ fn known(home: &Path, local: &Path) -> Vec<Cache> {
         "Next build is slower",
         None,
     );
-    add(
-        "ccache",
-        var("CCACHE_DIR").unwrap_or_else(|| local.join("ccache")),
-        Rebuild,
-        "Next build is slower",
-        None,
-    );
+    let ccache = var("CCACHE_DIR").unwrap_or_else(|| local.join("ccache"));
+    let (safety, note) = if ccache.join("ccache.conf").exists() {
+        (Data, "Also holds your ccache settings. Use ccache --clear")
+    } else {
+        (Rebuild, "Next build is slower")
+    };
+    add("ccache", ccache, safety, note, None);
     add(
         "Zig",
         var("ZIG_GLOBAL_CACHE_DIR").unwrap_or_else(|| local.join("zig")),
@@ -281,9 +285,19 @@ fn known(home: &Path, local: &Path) -> Vec<Cache> {
             continue;
         }
         let dir = e.file_name().to_string_lossy().into_owned();
+        // Your sign-in is kept beside the models.
+        if dir == "huggingface" {
+            out.push(Cache {
+                name: ".cache/huggingface: models",
+                path: e.path().join("hub"),
+                safety: Download,
+                note: "Models download again when needed",
+                command: None,
+            });
+            continue;
+        }
         let (safety, note) = match dir.as_str() {
             "puppeteer" => (Download, "Browsers download again when needed"),
-            "huggingface" => (Download, "Models download again when needed"),
             "prisma" | "node" | "typescript" | "pre-commit" => (Download, "Downloads again when needed"),
             _ => (Data, "Moult doesn't know this tool, so check it first"),
         };
@@ -338,7 +352,24 @@ fn all(home: &Path, local: &Path) -> Vec<Cache> {
             .is_some_and(|n| n.to_string_lossy().starts_with(REMOVING))
     });
     v.extend(leftovers(&v));
+    for c in &mut v {
+        // Others may use it too, and Moult only looks at network drives.
+        if far(&c.path) {
+            (c.safety, c.note, c.command) = (Data, "On a network drive, which Moult only looks at", None);
+        }
+    }
     v
+}
+
+/// On another computer.
+fn far(path: &Path) -> bool {
+    path.to_string_lossy().starts_with(r"\\") || drive_kind(path) == Some(DriveKind::Network)
+}
+
+/// Whether the user turned a cache off. `Deno` stands for everything named `Deno: …`.
+fn is_off(rules: &Rules, name: &str) -> bool {
+    let group = name.split_once(": ").map(|(g, _)| g);
+    rules.is_off(&id(name)) || group.is_some_and(|g| rules.is_off(&id(g)))
 }
 
 fn id(name: &str) -> String {
@@ -373,7 +404,7 @@ pub fn builtin() -> impl Iterator<Item = Builtin> {
 /// The label an item would get if it were scanned now.
 pub fn label_now(item: &Item, rules: &Rules) -> Option<Safety> {
     let path = item.path.as_deref()?;
-    if rules.is_off(&id(&item.name)) {
+    if is_off(rules, &item.name) {
         return None;
     }
     if item.name == OLD_TEMP {
@@ -394,7 +425,7 @@ pub fn scan(rules: &Rules, progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
         return;
     };
     let send = |c: Cache, s: Size| {
-        if !progress.is_cancelled() && !rules.is_off(&id(c.name)) && (s.bytes > 0 || s.unreadable > 0) {
+        if !progress.is_cancelled() && !is_off(rules, c.name) && (s.bytes > 0 || s.unreadable > 0) {
             emit(Event::Item(Item {
                 id: format!("{}|{}", c.path.display(), c.name),
                 area: Area::Cache,
@@ -416,7 +447,7 @@ pub fn scan(rules: &Rules, progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
         || {
             all(&home, &local)
                 .into_par_iter()
-                .filter(|c| !rules.is_off(&id(c.name)) && c.path.is_dir())
+                .filter(|c| !is_off(rules, c.name) && c.path.is_dir())
                 .for_each(|c| {
                     let s = size::dir(&c.path, progress);
                     send(c, s);
@@ -453,7 +484,7 @@ fn week_ago() -> u64 {
     millis(SystemTime::now() - Duration::from_secs(7 * 24 * 3600))
 }
 fn is_old(s: &Size, cutoff: u64) -> bool {
-    s.newest < cutoff && s.unreadable == 0
+    s.arrived < cutoff && s.unreadable == 0
 }
 fn entry_size(e: &fs::DirEntry, progress: &Progress) -> Option<Size> {
     let (t, m) = (e.file_type().ok()?, e.metadata().ok()?);
@@ -496,13 +527,45 @@ mod tests {
 
     #[test]
     fn temp_is_split_by_age() {
+        let day = |n: u64| SystemTime::now() - Duration::from_secs(n * 24 * 3600);
         let t = tempfile::tempdir().unwrap();
-        fs::write(t.path().join("new"), "123").unwrap();
-        fs::write(t.path().join("old"), "12345").unwrap();
-        let f = fs::File::options().write(true).open(t.path().join("old")).unwrap();
-        f.set_modified(SystemTime::now() - Duration::from_secs(30 * 24 * 3600))
-            .unwrap();
+        for (name, text, created) in [("new", "123", 0), ("old", "12345", 30), ("copied", "1234567", 0)] {
+            fs::write(t.path().join(name), text).unwrap();
+            if name != "new" {
+                let f = fs::File::options().write(true).open(t.path().join(name)).unwrap();
+                let times = fs::FileTimes::new().set_modified(day(30));
+                #[cfg(windows)]
+                let times = std::os::windows::fs::FileTimesExt::set_created(times, day(created));
+                f.set_times(times).unwrap();
+            }
+        }
         let (old, recent) = split_temp(t.path(), &Progress::default());
-        assert_eq!((old.bytes, recent.bytes), (5, 3));
+        assert_eq!((old.bytes, recent.bytes), (5, 10), "a copy made today isn't old");
+    }
+
+    #[test]
+    fn programs_data_and_sign_ins_are_not_caches() {
+        let t = tempfile::tempdir().unwrap();
+        for d in [".cache/huggingface/hub", "local/deno/npm", "local/deno/location_data/x"] {
+            fs::create_dir_all(t.path().join(d)).unwrap();
+        }
+        fs::write(t.path().join(".cache/huggingface/token"), "secret").unwrap();
+        let precious = [
+            t.path().join("local").join("deno").join("location_data"),
+            t.path().join(".cache").join("huggingface").join("token"),
+        ];
+        for c in all(t.path(), &t.path().join("local")) {
+            assert!(
+                c.safety == Data || !precious.iter().any(|p| p.starts_with(&c.path)),
+                "{} holds something precious",
+                c.name
+            );
+        }
+        let off = Rules {
+            off: vec![id("Deno")],
+            ..Rules::default()
+        };
+        assert!(is_off(&off, "Deno: modules") && !is_off(&off, "npm"));
+        assert!(far(Path::new(r"\\server\share\cache")) && !far(t.path()));
     }
 }

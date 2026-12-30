@@ -356,8 +356,27 @@ impl Tree {
     pub fn biggest(&self) -> &[Entry] {
         &self.biggest
     }
-    /// Takes something that was deleted out of the totals.
-    pub fn forget(&mut self, path: &Path, size: u64) {
+    /// Takes something out of its folder and counts it in the Recycle Bin instead.
+    pub fn recycle(&mut self, path: &Path, size: u64) {
+        const BIN: &str = "$Recycle.Bin";
+        let (bytes, files) = self.forget(path, size);
+        let root = &mut self.root;
+        root.bytes += bytes;
+        root.files += files;
+        let bin = root.dirs.iter().position(|d| d.name.eq_ignore_ascii_case(BIN));
+        let at = bin.unwrap_or_else(|| {
+            root.dirs.push(Dir {
+                name: BIN.into(),
+                ..Dir::default()
+            });
+            root.dirs.len() - 1
+        });
+        root.dirs[at].bytes += bytes;
+        root.dirs[at].files += files;
+        root.dirs.sort_by_key(|x| Reverse(x.bytes));
+    }
+    /// Takes something that was deleted out of the totals. Returns its size and number of files.
+    pub fn forget(&mut self, path: &Path, size: u64) -> (u64, u64) {
         fn cut(d: &mut Dir, names: &[String], size: u64, exact: bool) -> (u64, u64) {
             let Some((name, below)) = names.split_first() else {
                 return (0, 0);
@@ -389,17 +408,17 @@ impl Tree {
                 Some(inside) if inside.starts_with('/') => {
                     inside.split('/').filter(|n| !n.is_empty()).map(Into::into).collect()
                 }
-                _ => return,
+                _ => return (0, 0),
             }
         } else {
             let Ok(inside) = path.strip_prefix(&self.path) else {
-                return;
+                return (0, 0);
             };
             let parts = inside.components();
             parts.map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
         };
-        cut(&mut self.root, &names, size, exact);
         self.biggest.retain(|f| !f.path.starts_with(path));
+        cut(&mut self.root, &names, size, exact)
     }
     fn find(&self, path: &Path) -> Option<&Dir> {
         if remote(&self.path) {

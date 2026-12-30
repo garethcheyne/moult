@@ -12,7 +12,11 @@ pub struct Size {
     pub files: u64,
     /// Unix milliseconds of the newest file or folder.
     pub newest: u64,
+    /// The same, or when it was put here if that is later: copying a file keeps its old date.
+    pub arrived: u64,
     pub unreadable: u64,
+    /// Something `inside::look` should look at.
+    pub telling: bool,
 }
 
 impl Size {
@@ -21,7 +25,9 @@ impl Size {
             bytes: self.bytes + o.bytes,
             files: self.files + o.files,
             newest: self.newest.max(o.newest),
+            arrived: self.arrived.max(o.arrived),
             unreadable: self.unreadable + o.unreadable,
+            telling: self.telling || o.telling,
         }
     }
 }
@@ -43,8 +49,15 @@ pub fn file(m: &fs::Metadata) -> Size {
         bytes: if is_online_only(m) { 0 } else { m.len() },
         files: 1,
         newest: m.modified().map_or(0, millis),
+        arrived: arrived(m),
         unreadable: 0,
+        telling: false,
     }
+}
+
+fn arrived(m: &fs::Metadata) -> u64 {
+    let at = |t: std::io::Result<std::time::SystemTime>| t.map_or(0, millis);
+    at(m.modified()).max(at(m.created()))
 }
 
 pub fn dir(path: &Path, progress: &Progress) -> Size {
@@ -72,8 +85,12 @@ pub fn dir(path: &Path, progress: &Progress) -> Size {
         if t.is_symlink() {
             continue;
         }
+        total.telling |= e
+            .as_ref()
+            .is_ok_and(|e| crate::inside::telling(&e.file_name().to_string_lossy()));
         if t.is_dir() {
             total.newest = total.newest.max(m.modified().map_or(0, millis));
+            total.arrived = total.arrived.max(arrived(&m));
             subs.push(e.unwrap().path());
         } else {
             total = total.plus(file(&m));

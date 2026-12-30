@@ -54,7 +54,7 @@ pub async fn install_update(state: State<'_, App>, channel: Channel<f64>) -> Res
         return Err("Download the new portable copy instead.".into());
     }
     // Held to the end, so nothing is half deleted when Moult closes.
-    let _only = Only::new(&state).map_err(|_| "Wait for cleaning to finish, then update.")?;
+    let only = Only::new(&state).map_err(|_| "Wait for cleaning to finish, then update.")?;
     let mut update = state
         .update
         .lock()
@@ -69,10 +69,18 @@ pub async fn install_update(state: State<'_, App>, channel: Channel<f64>) -> Res
             let _ = channel.send(done as f64 / total as f64);
         }
     };
-    let file = update
-        .download(progress, || {})
-        .await
-        .map_err(|e| format!("The download didn’t work: {e}"))?;
+    let mut download = std::pin::pin!(update.download(progress, || {}));
+    // Looks up now and then, so stopping doesn't have to wait for a slow download.
+    let stopped = || Err("You stopped the update.".to_string());
+    let file = loop {
+        let wait = tokio::time::timeout(Duration::from_millis(200), download.as_mut()).await;
+        if only.cancelled() {
+            return stopped();
+        }
+        if let Ok(done) = wait {
+            break done.map_err(|e| format!("The download didn’t work: {e}"))?;
+        }
+    };
     update
         .install(file)
         .map_err(|e| format!("Couldn’t start the installer: {e}"))

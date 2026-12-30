@@ -66,6 +66,8 @@ export type Repo = {
   name: string
   state: 'synced' | 'extras' | 'moved' | 'onlyHere' | 'noRemote' | 'unreachable' | 'linked' | 'notGit'
   reasons: string[]
+  /** Everything that is only here because Git ignores it. */
+  local: string[]
   branch: string | null
   web: string | null
   host: string | null
@@ -95,6 +97,8 @@ export type Docker = {
   diskPath: string | null
   diskBytes: number | null
   usedBytes: number | null
+  /** Docker runs, but didn’t say what it holds. */
+  unknown: boolean
 }
 export type Message =
   | { type: 'item'; data: Item }

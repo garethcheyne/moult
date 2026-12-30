@@ -3,8 +3,10 @@
 //! - The user must have turned cleaning on for that server, and see each command first.
 //! - A path must pass `guard`, and then `Facts::check`, which knows what the server
 //!   uses right now: other disks, containers' folders, swap and virtual disks.
-//! - The script that deletes first makes sure the path isn't reached through a link,
-//!   and that no program has it open. It stays on one disk and never follows links.
+//! - The script that deletes first goes to the folder the path is in, makes sure no link led
+//!   there, and does everything from inside it, so nobody can swap a folder on the way.
+//! - It then makes sure no program has anything in it open, going by the files themselves: a
+//!   container knows them by other names. It stays on one disk and never follows links.
 
 use moult_remote::{quote, unescape, which, Link};
 use moult_scan::{docker, Area, Clean, Item, Safety};
@@ -211,10 +213,21 @@ impl Facts {
 
     /// The exact command for a pick, or why there is none.
     fn command(&self, pick: &Pick) -> Result<String, String> {
+        let command = self.inner(pick)?;
+        Ok(match pick {
+            Pick::Path { path } | Pick::Cache { path } if command.contains("find ") => {
+                format!("cd {} && {command}", quote(split(path).0))
+            }
+            _ => command,
+        })
+    }
+
+    /// The command as it runs from the folder the pick is in.
+    fn inner(&self, pick: &Pick) -> Result<String, String> {
         match pick {
             Pick::Path { path } => {
                 self.check(path)?;
-                Ok(format!("find {} -xdev -depth -delete", quote(path)))
+                Ok(format!("find {} -xdev -depth -delete", here(path)))
             }
             Pick::Cache { path } => {
                 let how = cache(path).ok_or("Moult doesn’t clean that.")?;
@@ -248,6 +261,19 @@ impl Facts {
     }
 }
 
+/// The folder something is in, and its name.
+fn split(path: &str) -> (&str, &str) {
+    match path.rsplit_once('/') {
+        Some(("", name)) => ("/", name),
+        Some(parts) => parts,
+        None => ("/", path),
+    }
+}
+/// Its name from the folder it is in. The `./` keeps a leading dash from being an option.
+fn here(path: &str) -> String {
+    quote(&format!("./{}", split(path).1))
+}
+
 /// How to empty a known cache. Only those that come back by themselves: models,
 /// for example, may be the user's own.
 fn cache(path: &str) -> Option<String> {
@@ -255,7 +281,7 @@ fn cache(path: &str) -> Option<String> {
     if !matches!(safety, Safety::Rebuild | Safety::Download) {
         return None;
     }
-    let q = quote(path);
+    let q = here(path);
     let empty = format!("find {q} -mindepth 1 -xdev -depth -delete");
     Some(match name {
         "apt packages" => "apt-get clean".into(),
@@ -299,7 +325,7 @@ pub async fn run(link: &Link, facts: &Facts, pick: &Pick, seen: &str) -> Outcome
         reason,
     };
     let command = match facts.command(pick) {
-        Ok(c) if c == seen => c,
+        Ok(c) if c == seen => facts.inner(pick).unwrap_or(c),
         Ok(_) => {
             return end(
                 Status::Skipped,
@@ -332,15 +358,19 @@ pub async fn run(link: &Link, facts: &Facts, pick: &Pick, seen: &str) -> Outcome
 
 /// Checks a path once more, then runs the command and measures what it freed.
 fn script(path: &str, command: &str, keep: bool) -> String {
-    let parent = &path[..path.rfind('/').unwrap_or(0)];
-    // Files with other names elsewhere free nothing, so they are counted apart.
+    let parent = split(path).0;
+    // Files with other names elsewhere free nothing, so they are counted apart. A program in a
+    // container has the same file open under another path, so files are compared by their number.
+    // Some programs' files can't be listed without being the administrator.
     format!(
-        r#"p={p}; d={d}
-[ "$(cd -P "$d" 2>/dev/null && pwd -P)" = "$d" ] || {{ echo ::moved; exit 0; }}
+        r#"f={p}; d={d}; p={h}
+cd -P "$d" 2>/dev/null && [ "$(pwd -P)" = "$d" ] || {{ echo ::moved; exit 0; }}
 [ -L "$p" ] && {{ echo ::link; exit 0; }}
 [ -e "$p" ] || {{ echo ::gone; exit 0; }}
 u=$(ls -l /proc/[0-9]*/fd /proc/[0-9]*/cwd /proc/[0-9]*/exe 2>/dev/null | sed -n 's/^[^>]*-> //p' | while IFS= read -r l; do
-case $l in "$p"|"$p"/*) echo "$l"; break;; esac; done)
+case $l in "$f"|"$f"/*) echo "$l"; break;; esac; done)
+[ -n "$u" ] || u=$({{ find /proc/[0-9]*/fd /proc/[0-9]*/cwd /proc/[0-9]*/exe -type l -exec stat -L -c 'o %d:%i' {{}} + 2>/dev/null
+find "$p" -xdev \( -type f -o -type d \) -exec stat -c 'f %d:%i %n' {{}} + 2>/dev/null; }} | awk '$1=="o" {{o[$2]=1; next}} $1=="f" && ($2 in o) {{sub(/^f [^ ]* /, ""); print; exit}}')
 [ -z "$u" ] || {{ echo ::busy; printf '%s\n' "$u"; exit 0; }}
 kb() {{ du -skx "$p" 2>/dev/null | awk '{{n=$1}} END {{print n+0}}'; }}
 b=$(kb); s=$(find "$p" -xdev -type f -links +1 -exec du -k {{}} + 2>/dev/null | awk '{{n+=$1}} END {{print n+0}}')
@@ -349,6 +379,7 @@ a=$(kb); l=0; {left}
 echo "::done $c $l $b $s $a"; printf '%s\n' "$e" | head -n 1"#,
         p = quote(path),
         d = quote(parent),
+        h = here(path),
         left = if keep {
             ":"
         } else {
@@ -360,7 +391,7 @@ echo "::done $c $l $b $s $a"; printf '%s\n' "$e" | head -n 1"#,
 fn result(out: &str, pick: &Pick) -> (Status, u64, Option<String>) {
     let skip = |why: String| (Status::Skipped, 0, Some(why));
     let (head, rest) = out.split_once('\n').unwrap_or((out, ""));
-    let said: String = rest.trim().chars().take(200).collect();
+    let said: String = rest.trim().trim_start_matches("./").chars().take(200).collect();
     let mut words = head.split(' ');
     let kind = words.next().unwrap_or("");
     let n: Vec<u64> = words.filter_map(|w| w.trim().parse().ok()).collect();
@@ -524,7 +555,7 @@ docker /srv/dock
         assert_eq!(cache("/var/cache/apt/archives").unwrap(), "apt-get clean");
         assert_eq!(
             cache("/root/.npm").unwrap(),
-            "find '/root/.npm' -mindepth 1 -xdev -depth -delete"
+            "cd '/root' && find './.npm' -mindepth 1 -xdev -depth -delete"
         );
         for no in [
             "/var/log",
@@ -544,7 +575,7 @@ docker /srv/dock
         };
         assert_eq!(
             f.command(&odd).unwrap(),
-            r"find '/srv/a'\''b $(x)' -xdev -depth -delete"
+            r"cd '/srv' && find './a'\''b $(x)' -xdev -depth -delete"
         );
     }
 

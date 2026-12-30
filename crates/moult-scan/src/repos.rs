@@ -17,7 +17,11 @@ use std::{
 use rayon::prelude::*;
 use serde::Serialize;
 
-use crate::{projects::outermost, quiet, Progress};
+use crate::{
+    inside,
+    projects::{outermost, output},
+    quiet, Progress,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +50,8 @@ pub struct Repo {
     pub state: State,
     /// What is only here, or why it couldn't be compared.
     pub reasons: Vec<String>,
+    /// Every file and folder that is only here because Git ignores it.
+    pub local: Vec<String>,
     pub branch: Option<String>,
     /// The remote's web page. Never holds a user name or password.
     pub web: Option<String>,
@@ -94,7 +100,8 @@ const SKIP: &[&str] = &[
     "$recycle.bin",
     "system volume information",
 ];
-/// Ignored by Git and made by tools. Any other ignored file may be the only copy.
+/// Ignored by Git and made by tools, wherever they are. Everyday names such as `build` also need
+/// a project beside them, as in `projects`. Any other ignored file may be the only copy.
 const MADE: &[&str] = &[
     "node_modules",
     ".next",
@@ -109,37 +116,26 @@ const MADE: &[&str] = &[
     ".eslintcache",
     ".stylelintcache",
     "next-env.d.ts",
-    "target",
     ".venv",
     "venv",
-    "env",
     "__pycache__",
     ".mypy_cache",
     ".pytest_cache",
     ".ruff_cache",
     ".gradle",
-    "build",
-    "dist",
-    "out",
-    "bin",
-    "obj",
-    ".output",
-    "coverage",
     ".terraform",
     ".vs",
-    "packages",
     ".alpackages",
     ".expo",
     "expo-env.d.ts",
     ".fallow",
-    ".snapshots",
     ".altestrunner",
     ".playwright-mcp",
     "thumbs.db",
     "desktop.ini",
     ".ds_store",
 ];
-const MADE_ENDS: &[&str] = &[".log", ".tsbuildinfo", ".pyc", ".suo", ".tmp"];
+const MADE_ENDS: &[&str] = &[".log", ".tsbuildinfo", ".pyc", ".suo", ".tmp", ".egg-info"];
 
 struct Place {
     path: PathBuf,
@@ -180,6 +176,7 @@ fn answer(p: Place) -> Repo {
         name: p.name.clone(),
         state: State::NotGit,
         reasons: vec![reason],
+        local: Vec::new(),
         branch: None,
         web: None,
         host: None,
@@ -276,6 +273,7 @@ pub fn check(path: &Path) -> Repo {
             .into_owned(),
         state: State::OnlyHere,
         reasons: Vec::new(),
+        local: Vec::new(),
         branch: None,
         web: None,
         host: None,
@@ -289,7 +287,8 @@ pub fn check(path: &Path) -> Repo {
         r.reasons.push("Git couldn’t open it".into());
         return r;
     };
-    let remotes: Vec<&str> = remotes.lines().collect();
+    // A remote that is this same folder keeps nothing safe.
+    let remotes: Vec<&str> = remotes.lines().filter(|n| !is_itself(path, n)).collect();
     let main = remotes.iter().find(|n| **n == "origin").or(remotes.first());
     let url = main.and_then(|n| ask(path, &["remote", "get-url", n]));
     if let Some((web, host)) = url.as_deref().and_then(web) {
@@ -306,7 +305,15 @@ pub fn check(path: &Path) -> Repo {
         return r;
     }
 
+    if own_programs(path) {
+        r.state = State::Unreachable;
+        r.reasons.push(OWN_PROGRAMS.into());
+        return r;
+    }
     r.reasons = only_here(path, &dot);
+    // These are too big to look through each time. `remove_repo` does, just before it goes.
+    r.reasons
+        .extend(others(path, &["node_modules", ".next", "__pycache__"]));
     if remotes.is_empty() {
         r.state = State::NoRemote;
         r.reasons.insert(0, "No remote, so this is the only copy".into());
@@ -329,14 +336,18 @@ pub fn check(path: &Path) -> Repo {
     match (unpushed, trouble) {
         (Some(0), _) => {
             if r.reasons.is_empty() {
-                let extras = extras(path);
-                r.state = match extras {
-                    Some(None) => State::Synced,
-                    Some(Some(_)) => State::Extras,
-                    None => State::Unreachable,
-                };
-                r.reasons
-                    .extend(extras.unwrap_or(Some("Git couldn’t list ignored files".into())));
+                match extras(path) {
+                    Some(list) if list.is_empty() => r.state = State::Synced,
+                    Some(list) => {
+                        r.state = State::Extras;
+                        r.reasons.push(named(&list));
+                        r.local = list;
+                    }
+                    None => {
+                        r.state = State::Unreachable;
+                        r.reasons.push("Git couldn’t list ignored files".into());
+                    }
+                }
             }
         }
         (Some(_), None) => match missing(path, &[], true) {
@@ -389,6 +400,14 @@ fn only_here(path: &Path, dot: &Path) -> Vec<String> {
         }
         None => out.push("Git couldn’t check for changes".into()),
     }
+    match hidden(path) {
+        Some(0) => {}
+        Some(n) => out.push(count(n, "file") + " Git was told not to check for changes"),
+        None => out.push("Git couldn’t list its files".into()),
+    }
+    if ask(path, &["for-each-ref", "--count=1", "refs/notes"]).is_none_or(|s| !s.is_empty()) {
+        out.push("Git notes, which may be only here".into());
+    }
     let stashes = ask(path, &["stash", "list"]).map_or(0, |s| s.lines().count());
     if stashes > 0 {
         out.push(format!("{stashes} stash{}", if stashes == 1 { "" } else { "es" }));
@@ -402,8 +421,125 @@ fn only_here(path: &Path, dot: &Path) -> Vec<String> {
     out
 }
 
-/// Files here that Git ignores and no tool would make again. `None`: Git failed.
-fn extras(path: &Path) -> Option<Option<String>> {
+/// Files that `git status` leaves out because someone asked it to, so nobody would see a change.
+fn hidden(path: &Path) -> Option<usize> {
+    let list = ask(path, &["ls-files", "-v", "-z"])?;
+    let marked = list.split('\0').filter_map(|l| l.split_once(' '));
+    // `S` is skip-worktree, and small letters are assume-unchanged. A sparse checkout marks
+    // files that aren't on the disk at all.
+    let marked = marked.filter(|(mark, _)| *mark == "S" || mark.chars().all(|c| c.is_ascii_lowercase()));
+    Some(
+        marked
+            .filter(|(_, file)| fs::symlink_metadata(path.join(file)).is_ok())
+            .count(),
+    )
+}
+
+/// Repositories inside this one with work of their own. Git says nothing about those it ignores.
+fn others(path: &Path, skip: &[&str]) -> Vec<String> {
+    let found = inside::look(path, skip).repos;
+    let mut names: Vec<String> = found
+        .par_iter()
+        .filter(|r| *r != path && unsaved(r, false))
+        .map(|r| r.strip_prefix(path).unwrap_or(r).to_string_lossy().replace('\\', "/"))
+        .collect();
+    names.sort();
+    names
+        .into_iter()
+        .map(|n| format!("Another repository in {n}, with work that may be only here"))
+        .collect()
+}
+
+/// Looks through everything in a repository, just before it is removed.
+pub fn holds_others(path: &Path) -> Vec<String> {
+    others(path, &[])
+}
+
+/// Whether a repository found inside another folder has work that a clone wouldn't bring back.
+/// Only looks on this PC. If a tool `cloned` it, it is at a tag, which no branch has to include.
+pub(crate) fn unsaved(path: &Path, cloned: bool) -> bool {
+    let dot = path.join(".git");
+    if own_programs(path) {
+        return true;
+    }
+    if dot.is_file() {
+        // Its commits are kept in the repository it belongs to.
+        let changes = ask(path, &["status", "--porcelain=v1", "--untracked-files=normal"]);
+        return changes.is_none_or(|s| !s.is_empty()) || hidden(path) != Some(0);
+    }
+    if !only_here(path, &dot).is_empty() {
+        return true;
+    }
+    if cloned {
+        let args = [
+            "rev-list",
+            "--count",
+            "HEAD",
+            "--branches",
+            "--not",
+            "--remotes",
+            "--tags",
+        ];
+        return ask(path, &args).is_none_or(|n| n != "0");
+    }
+    missing(path, &[], true) != Some(0) || extras(path).is_none_or(|l| !l.is_empty())
+}
+
+fn is_itself(path: &Path, remote: &str) -> bool {
+    let Some(url) = ask(path, &["remote", "get-url", remote]) else {
+        return false;
+    };
+    let plain = url.strip_prefix("file:///").unwrap_or(&url);
+    let real = |p: &Path| fs::canonicalize(p).ok();
+    match (real(&path.join(plain)), real(path)) {
+        (Some(far), Some(here)) => far.starts_with(here),
+        _ => false,
+    }
+}
+
+const OWN_PROGRAMS: &str = "Its own settings can run a program, so Moult left it alone. Check it yourself";
+
+/// Whether a repository's own settings name a program that Git would run just by looking at it or
+/// asking its remote. Those come along when someone sends you a whole folder. A clone has none.
+pub fn own_programs(path: &Path) -> bool {
+    let args = ["config", "--list", "--show-scope", "--includes", "-z"];
+    let Some(list) = ask(path, &args) else { return true };
+    let mut parts = list.split('\0');
+    while let (Some(scope), Some(setting)) = (parts.next(), parts.next()) {
+        let (key, value) = setting.split_once('\n').unwrap_or((setting, ""));
+        if matches!(scope, "local" | "worktree") && runs_something(key, value) {
+            return true;
+        }
+    }
+    false
+}
+
+fn runs_something(key: &str, value: &str) -> bool {
+    let key = key.to_lowercase();
+    let first = key.split('.').next().unwrap_or("");
+    let last = key.rsplit('.').next().unwrap_or("");
+    // What `git lfs install --local` writes.
+    let lfs = [
+        "git-lfs clean -- %f",
+        "git-lfs smudge -- %f",
+        "git-lfs smudge --skip -- %f",
+        "git-lfs filter-process",
+        "git-lfs filter-process --skip",
+    ];
+    match (first, last) {
+        ("filter", "clean" | "smudge" | "process") => !lfs.contains(&value),
+        ("remote", "uploadpack" | "receivepack" | "vcs") => true,
+        // A plain name is one of Git's own helpers. Anything else is a command.
+        ("credential", "helper") => !value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
+        ("core", "askpass" | "gitproxy" | "alternaterefscommand") => true,
+        ("protocol", _) => true,
+        _ => false,
+    }
+}
+
+/// Files here that Git ignores and no tool would make again, the ones most likely to matter
+/// first. `None`: Git failed.
+fn extras(path: &Path) -> Option<Vec<String>> {
     let args = [
         "ls-files",
         "-z",
@@ -413,8 +549,17 @@ fn extras(path: &Path) -> Option<Option<String>> {
         "--directory",
     ];
     let list = ask(path, &args)?;
-    let mut kept: Vec<&str> = list.split('\0').filter(|p| !p.is_empty() && !made(p)).collect();
-    // The ones most likely to matter first.
+    let all: Vec<&str> = list.split('\0').filter(|p| !p.is_empty()).collect();
+    // Git also names a folder when it names each thing in it.
+    let above: HashSet<&str> = all
+        .iter()
+        .flat_map(|p| {
+            let whole = p.trim_end_matches('/');
+            whole.match_indices('/').map(|(i, _)| &whole[..=i])
+        })
+        .collect();
+    let each = all.iter().filter(|p| !above.contains(**p) && !made(path, p));
+    let mut kept: Vec<String> = each.map(|p| p.to_string()).collect();
     let rank = |p: &str| {
         let p = p.to_lowercase();
         !["env", "secret", "key", "token", "credential", "password"]
@@ -422,17 +567,47 @@ fn extras(path: &Path) -> Option<Option<String>> {
             .any(|w| p.contains(w))
     };
     kept.sort_by_key(|p| rank(p));
-    let shown = kept.iter().take(3).copied().collect::<Vec<_>>().join(", ");
-    Some((!kept.is_empty()).then(|| match kept.len() {
+    Some(kept)
+}
+
+fn named(list: &[String]) -> String {
+    let shown = list.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+    match list.len() {
         n @ 4.. => format!("{shown} and {} more aren’t in Git", n - 3),
         1 => format!("{shown} isn’t in Git"),
         _ => format!("{shown} aren’t in Git"),
-    }))
+    }
 }
 
-fn made(ignored: &str) -> bool {
-    let path = ignored.trim_end_matches('/').to_lowercase();
-    path.split('/').any(|part| MADE.contains(&part)) || MADE_ENDS.iter().any(|e| path.ends_with(e))
+/// Whether a tool made this ignored file or folder, and would again.
+fn made(root: &Path, ignored: &str) -> bool {
+    let ignored = ignored.trim_end_matches('/');
+    let lower = ignored.to_lowercase();
+    if lower.split('/').any(|part| MADE.contains(&part)) || MADE_ENDS.iter().any(|e| lower.ends_with(e)) {
+        return true;
+    }
+    let mut dir = root.to_path_buf();
+    for part in ignored.split('/') {
+        let here = dir.join(part);
+        let packages = || {
+            let inside = fs::read_dir(&here).into_iter().flatten().flatten();
+            inside
+                .filter_map(|e| fs::read_dir(e.path()).ok())
+                .flat_map(|d| d.flatten())
+                .any(|f| f.path().extension().is_some_and(|x| x == "nupkg"))
+        };
+        let tool = match part.to_lowercase().as_str() {
+            "env" => here.join("pyvenv.cfg").is_file(),
+            // NuGet's old place for them, but also where many projects keep their own code.
+            "packages" => packages(),
+            _ => output(&dir, part) && here.is_dir(),
+        };
+        if tool {
+            return inside::loss(&here).is_none();
+        }
+        dir = here;
+    }
+    false
 }
 
 /// Commits here that `known`, or Git's record of the remotes, doesn't include.
@@ -601,6 +776,8 @@ fn git(path: &Path, args: &[&str]) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
         .env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes -oConnectTimeout=10")
+        // Without its own `.git` in order, Git would answer for the repository around it.
+        .env("GIT_CEILING_DIRECTORIES", path.parent().unwrap_or(path))
         .env_remove("GIT_ASKPASS")
         .env_remove("SSH_ASKPASS")
         .arg("-C")
@@ -724,6 +901,125 @@ mod tests {
         assert_eq!(state().0, State::OnlyHere);
         sh(&near, &["checkout", "-q", "main"]);
         assert_eq!(state().0, State::Synced);
+    }
+
+    #[test]
+    fn repositories_inside_count_too() {
+        let t = tempfile::tempdir().unwrap();
+        let (_, near) = pair(t.path());
+        fs::write(near.join(".gitignore"), "/packages/\nnode_modules/\n").unwrap();
+        sh(&near, &["commit", "-qam", "ignore"]);
+        sh(&near, &["push", "-q"]);
+        assert_eq!(check(&near).state, State::Synced);
+        let lib = near.join("packages").join("lib");
+        fs::create_dir_all(&lib).unwrap();
+        sh(&lib, &["init", "-q"]);
+        commit(&lib, "mine");
+        let r = check(&near);
+        assert_eq!(r.state, State::OnlyHere);
+        assert!(r.reasons[0].contains("packages/lib"), "{:?}", r.reasons);
+        // Git would answer for the outer one.
+        fs::remove_file(lib.join(".git").join("HEAD")).unwrap();
+        assert_eq!(check(&near).state, State::OnlyHere, "damaged");
+        fs::remove_dir_all(near.join("packages")).unwrap();
+
+        // Added as a pointer, with no record of where it came from.
+        let sub = near.join("sub");
+        fs::create_dir(&sub).unwrap();
+        sh(&sub, &["init", "-q"]);
+        commit(&sub, "mine");
+        sh(&near, &["add", "sub"]);
+        sh(&near, &["commit", "-qm", "pointer"]);
+        sh(&near, &["push", "-q"]);
+        assert_eq!(check(&near).state, State::OnlyHere);
+        fs::remove_dir_all(sub.join(".git")).unwrap();
+
+        let deep = near.join("node_modules").join("x");
+        fs::create_dir_all(&deep).unwrap();
+        sh(&deep, &["init", "-q"]);
+        commit(&deep, "mine");
+        assert_eq!(holds_others(&near).len(), 1);
+    }
+
+    #[test]
+    fn hidden_changes_notes_and_mirrors_of_itself_are_not_in_sync() {
+        let t = tempfile::tempdir().unwrap();
+        let (_, near) = pair(t.path());
+        for (set, unset) in [
+            ("--skip-worktree", "--no-skip-worktree"),
+            ("--assume-unchanged", "--no-assume-unchanged"),
+        ] {
+            sh(&near, &["update-index", set, "a"]);
+            assert_eq!(check(&near).state, State::OnlyHere, "{set}");
+            sh(&near, &["update-index", unset, "a"]);
+        }
+        assert_eq!(check(&near).state, State::Synced);
+        sh(&near, &["notes", "add", "-m", "remember"]);
+        assert_eq!(check(&near).state, State::OnlyHere);
+        sh(&near, &["notes", "remove"]);
+        sh(&near, &["update-ref", "-d", "refs/notes/commits"]);
+
+        commit(&near, "b");
+        sh(&near, &["remote", "add", "me", "."]);
+        assert_eq!(check(&near).state, State::OnlyHere);
+        sh(&near, &["remote", "remove", "origin"]);
+        assert_eq!(check(&near).state, State::NoRemote);
+    }
+
+    #[test]
+    fn everyday_names_are_only_build_output_beside_a_project() {
+        let t = tempfile::tempdir().unwrap();
+        let (_, near) = pair(t.path());
+        let all = "env/\nbin/\nbuild/\n.env\n";
+        fs::write(near.join(".gitignore"), all).unwrap();
+        sh(&near, &["commit", "-qam", "ignore"]);
+        sh(&near, &["push", "-q"]);
+        for f in ["env/production", "bin/deploy.sh", "build/notes.md", "packages/app/.env"] {
+            let p = near.join(f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, "mine").unwrap();
+        }
+        let r = check(&near);
+        assert_eq!((r.state, r.local.len()), (State::Extras, 4), "{:?}", r.local);
+        assert!(r.reasons[0].ends_with("and 1 more aren’t in Git"));
+        fs::remove_dir_all(near.join("packages")).unwrap();
+        fs::write(near.join("env").join("pyvenv.cfg"), "").unwrap();
+        for f in ["package.json", "App.csproj"] {
+            fs::write(near.join(f), "").unwrap();
+        }
+        assert!(["env/", "bin/", "build/"].iter().all(|f| made(&near, f)));
+    }
+
+    #[test]
+    fn a_repositorys_own_programs_never_run() {
+        let t = tempfile::tempdir().unwrap();
+        let (_, near) = pair(t.path());
+        let trap = t.path().join("ran");
+        let run = format!("echo x > '{}'; cat", trap.to_string_lossy().replace('\\', "/"));
+        fs::write(near.join(".gitattributes"), "a filter=x\n").unwrap();
+        for key in ["remote.origin.uploadpack", "filter.x.clean"] {
+            sh(&near, &["config", key, &run]);
+            fs::write(near.join("a"), "changed").unwrap();
+            let r = check(&near);
+            assert_eq!((r.state, r.reasons[0].as_str()), (State::Unreachable, OWN_PROGRAMS));
+            assert!(unsaved(&near, true));
+            assert!(!trap.exists(), "{key} ran");
+            sh(&near, &["config", "--unset", key]);
+        }
+        assert!(!own_programs(&near));
+        for (key, value) in [("filter.lfs.clean", lfs()), ("credential.helper", "manager")] {
+            assert!(!runs_something(key, value), "{key}");
+        }
+        for (key, value) in [
+            ("credential.https://x.y.helper", "!sh x"),
+            ("filter.lfs.clean", "git-lfs clean -- %f; sh x"),
+            ("core.askPass", "x"),
+        ] {
+            assert!(runs_something(key, value), "{key}");
+        }
+    }
+    fn lfs() -> &'static str {
+        "git-lfs clean -- %f"
     }
 
     #[test]

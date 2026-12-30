@@ -36,7 +36,15 @@ export function Dialog({ title, locked, onClose, children }: { title: string; lo
     const d = ref.current!
     if (!d.open) d.showModal()
   }, [])
-  return <dialog ref={ref} aria-label={title} onCancel={(e) => locked && e.preventDefault()} onClose={onClose}><div><h2>{title}</h2>{children}</div></dialog>
+  // The browser lets a page refuse Escape only once, so a locked dialog also stops the key itself.
+  useEffect(() => {
+    if (!locked) return
+    const stay = (e: KeyboardEvent) => { if (e.key === 'Escape') e.preventDefault() }
+    addEventListener('keydown', stay, true)
+    return () => removeEventListener('keydown', stay, true)
+  }, [locked])
+  const closed = () => (locked ? ref.current?.showModal() : onClose())
+  return <dialog ref={ref} aria-label={title} onCancel={(e) => locked && e.preventDefault()} onClose={closed}><div><h2>{title}</h2>{children}</div></dialog>
 }
 
 /** What cleaning these would free. */

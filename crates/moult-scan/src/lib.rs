@@ -7,6 +7,7 @@ pub mod apps;
 mod caches;
 pub mod docker;
 mod drives;
+mod inside;
 pub mod memory;
 mod projects;
 pub mod repos;

@@ -44,7 +44,7 @@ const TOPICS: [string, ReactNode][] = [
     <p>Files that Git ignores, such as <code>.env</code>, are never on the remote. Repositories with those are listed apart, so you can save them first. Pushing never forces, and never commits anything for you.</p>
   </>],
   ['Removing users', <p><b>User profiles</b>, under Other tools, removes people who no longer use this PC. Windows does the removing, so its own records go too. It opens a separate window, because it needs an administrator. Anyone signed in, or used by a Windows service, can’t be removed. A work account itself stays with your company.</p>],
-  ['Docker', <p>Removing images or build cache frees space inside Docker’s virtual disk, not in Windows. Remove what you don’t need, then <b>Compact</b> once. Docker stops while that runs, and Moult starts it and your containers again afterwards.</p>],
+  ['Docker', <p>Removing images or build cache frees space inside Docker’s virtual disk, not in Windows. Remove what you don’t need, then <b>Compact</b> once. Docker stops while that runs, and Moult starts it and your containers again afterwards. Containers started with <code>--rm</code> are deleted when they stop, so Moult names them first.</p>],
   ['Servers', <>
     <p>Add any server you can reach over SSH. You sign in once with a password or key file, which isn’t saved. Moult then adds a key of its own to that account and uses that.</p>
     <p>The key can do whatever that account can do, so use an account you’re happy with. Removing the server from Moult takes the key off again.</p>

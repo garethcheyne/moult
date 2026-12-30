@@ -6,6 +6,24 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+A full review of what Moult deletes, and what it says before it does.
+
+### Safer
+- A build folder with a Git repository inside it, or Terraform's record of what it made, is no longer offered as a quick clean if work could be lost.
+- Git: notes, hidden changes, repositories inside repositories and every file only you have now count as "only on this PC". Deleting from the right-click menu shows the same warnings, and those with local files have to be ticked one at a time.
+- Docker: compacting names containers started with `--rm` first, because Docker deletes them when it stops. Images that can't be downloaded again are marked "Check first".
+- Caches on a network drive, Deno's saved data and your ccache settings are left alone.
+- Programs you installed inside a project folder are no longer mistaken for build output.
+- Servers: a file held open by a container is recognised, even if the container knows it by another name.
+- If deleting a folder you picked stops partway, it gets its own name back, and Moult says what is gone.
+- Moult's settings are kept if the file is damaged or the PC loses power while saving.
+
+### Improved
+- You can stop an update while it downloads.
+- Pressing Escape twice no longer hides a window that is still working.
+- Old temporary files are judged by when they arrived on this PC, so something you just unpacked isn't "old".
+- User profiles names OneDrive and other unusual folders before you remove someone.
+
 ## [2026.12.30.3]
 
 ### Improved

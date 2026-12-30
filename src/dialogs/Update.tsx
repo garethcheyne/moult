@@ -30,7 +30,9 @@ export function Update({ news, version, portable, onClose }: { news: News; versi
       {busy && <><progress value={part} aria-label="Downloaded" /><p role="status">{part < 1 ? 'Downloading…' : 'Starting the installer…'}</p></>}
       {error && <p className="note warn" role="alert">{error}</p>}
       <div className="act">
-        <button className="plain" disabled={busy} onClick={onClose}>Later</button>
+        {busy
+          ? <button className="plain" disabled={part >= 1} onClick={() => void invoke('cancel_clean')}>Stop</button>
+          : <button className="plain" onClick={onClose}>Later</button>}
         <button className="go" disabled={busy} onClick={go}>{error ? 'Try again' : portable ? 'Open the download page' : 'Update now'}</button>
       </div>
     </Dialog>

@@ -99,7 +99,7 @@ export function GitPage({ repos, setRepos, checking, version, roots, items, menu
     }
     setFetching('')
   }
-  const remove = (forGood: boolean) => removeMany(removable.map((r) => ({ path: r.path, name: r.name, bytes: r.bytes, folder: true, repo: r.reasons })), forGood)
+  const remove = (forGood: boolean) => removeMany(removable.map((r) => ({ path: r.path, name: r.name, bytes: r.bytes, folder: true, repo: r.local })), forGood)
   type Row = (typeof shown)[number]
   const name: Column<Row> = {
     title: 'Name', sort: (r) => r.name.toLowerCase(),
@@ -133,11 +133,12 @@ export function GitPage({ repos, setRepos, checking, version, roots, items, menu
           <section className="group" key={s.title}>
             <header>
               <div><h2><Dot kind={s.kind} />{s.title} <span className="dim">{list.length}{sum(list) > 0 && ` · ${size(sum(list))}`}</span></h2><p className="dim">{s.about}</p></div>
-              <button onClick={() => pick(list.filter((r) => r.loose === null).map((r) => r.path), !every)}>{every ? 'Unselect all' : `Select all ${list.length}`}</button>
+              {/* These hold files that are only here, so each is ticked by hand. */}
+              {!s.states.includes('extras') && <button onClick={() => pick(list.filter((r) => r.loose === null).map((r) => r.path), !every)}>{every ? 'Unselect all' : `Select all ${list.length}`}</button>}
             </header>
             <Table key={q} label={s.title} rows={list} id={(r) => r.path} first={FIRST} columns={s.states[0] === 'notGit' ? [name, bytes, actions(false)] : [name, branch, last, bytes, actions(s.states.includes('moved'))]}
               check={{ name: (r) => r.name, on: (r) => picked.has(r.path), locked: (r) => (r.loose !== null ? 'Loose files. Open the folder to sort them out' : undefined), set: (rows, on) => pick(rows.map((r) => r.path), on) }}
-              onMenu={(e, r) => { if (r.loose === null) menu(e, { path: r.path, name: r.name, bytes: r.bytes, folder: true }) }} />
+              onMenu={(e, r) => { if (r.loose === null) menu(e, { path: r.path, name: r.name, bytes: r.bytes, folder: true, ...(can(r) ? { repo: r.local } : { risks: r.reasons }) }) }} />
           </section>
         )
       })}

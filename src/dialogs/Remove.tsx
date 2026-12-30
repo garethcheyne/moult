@@ -16,7 +16,7 @@ export function Remove({ target, forGood, onClose }: { target: Target; forGood: 
   const go = async () => {
     setBusy(true)
     try {
-      const o = await invoke<Outcome>('remove', { path: target.path, forGood })
+      const o = await invoke<Outcome>(target.repo ? 'remove_repo' : 'remove', { path: target.path, forGood, seen: target.repo })
       if (o.status === 'cleaned') return onClose(true)
       setResult(o)
     } catch (e) {
@@ -37,6 +37,8 @@ export function Remove({ target, forGood, onClose }: { target: Target; forGood: 
     <Dialog title={forGood ? `Delete ${target.name} for good?` : `Move ${target.name} to the Recycle Bin?`} locked={busy} onClose={() => onClose(false)}>
       <p><b>{size(target.bytes)}</b> {target.folder ? 'folder' : 'file'}{target.item && `. ${LABEL[target.item.safety]}: ${target.item.note}`}</p>
       <code>{target.path}</code>
+      {!!target.risks?.length && <div className="note warn"><b>Only on this PC</b>{target.risks.map((r) => <p key={r}>{r}</p>)}</div>}
+      {!!target.repo?.length && <Local list={target.repo} />}
       {forGood
         ? <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />I don’t need this {what}, and I know it can’t be restored</label>
         : <p className="note">You can restore it from the Recycle Bin. The space isn’t free until the bin is emptied.</p>}
@@ -47,6 +49,9 @@ export function Remove({ target, forGood, onClose }: { target: Target; forGood: 
     </Dialog>
   )
 }
+
+/** Names every file that a clone wouldn’t bring back. */
+const Local = ({ list }: { list: string[] }) => <span className="meta"><Dot kind="data" />Only on this PC: {list.join(', ')}</span>
 
 /** Confirms removing several files, then removes them one by one. */
 export function RemoveMany({ targets, forGood, onClose }: { targets: Target[]; forGood: boolean; onClose: (removed: string[]) => void }) {
@@ -90,7 +95,7 @@ export function RemoveMany({ targets, forGood, onClose }: { targets: Target[]; f
     <Dialog title={forGood ? `Delete ${count(targets.length)} for good?` : `Move ${count(targets.length)} to the Recycle Bin?`} onClose={() => onClose([])}>
       <p><b>{sum(targets)}</b> in total</p>
       <div className="list" tabIndex={0}>
-        {targets.map((t) => <div className="row two" key={t.path}><div><b>{t.name}</b>{t.repo && t.repo.length > 0 && <span className="meta"><Dot kind="data" />Lost for good: {t.repo.join(', ')}</span>}<br /><code>{t.path}</code></div><span className="num">{size(t.bytes)}</span></div>)}
+        {targets.map((t) => <div className="row two" key={t.path}><div><b>{t.name}</b>{t.repo && t.repo.length > 0 && <Local list={t.repo} />}<br /><code>{t.path}</code></div><span className="num">{size(t.bytes)}</span></div>)}
       </div>
       {forGood
         ? <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />I’ve checked this list, and I know these can’t be restored</label>

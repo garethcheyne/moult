@@ -11,7 +11,7 @@ use moult_scan::{Event, Item, Progress, Safety};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder};
 
-use crate::{portable, roots, save, settings, App};
+use crate::{load, portable, roots, save, settings, App};
 
 pub const FLAG: &str = "--tidy";
 /// Less than this isn't worth interrupting anyone for.
@@ -149,7 +149,11 @@ pub fn look(app: AppHandle, wait: bool) {
 
 fn find(app: &AppHandle, months: u32) -> Old {
     let (found, now) = (Mutex::new(Vec::new()), now());
-    moult_scan::scan_builds(&roots(app), &settings(app).rules, &Progress::default(), &|e| {
+    // Without the user's own rules, it could ask about folders they left out.
+    let Ok(settings) = load(app) else {
+        return Old::default();
+    };
+    moult_scan::scan_builds(&roots(app), &settings.rules, &Progress::default(), &|e| {
         if let Event::Item(i) = e {
             if unused(&i, months, now) {
                 found.lock().unwrap().push(i.bytes);

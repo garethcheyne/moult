@@ -2,7 +2,8 @@
 //!
 //! - It takes items from a scan, and labels each one again just before removing it.
 //! - A folder is renamed first. Windows refuses that while anything inside is
-//!   open, so a folder in use is left whole instead of half deleted.
+//!   open, so a folder in use is left whole instead of half deleted. It doesn't refuse
+//!   for a program running from there, so `running` looks for those.
 //! - Links are removed, never followed.
 //! - Anything else the user picks by hand goes through `guard`, which refuses
 //!   places Windows, programs or Docker need.
@@ -32,6 +33,12 @@ use std::{
 use moult_scan::{quiet, size, still_valid, Area, Clean, Item, Progress, Rules, REMOVING};
 use rayon::prelude::*;
 use serde::Serialize;
+use windows_sys::Win32::{
+    Foundation::{ERROR_SHARING_VIOLATION, ERROR_USER_MAPPED_FILE},
+    Storage::FileSystem::{
+        FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+    },
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,7 +89,7 @@ pub fn clean(items: &[Item], rules: &Rules, progress: &Progress, emit: &(dyn Fn(
 pub fn purge(path: &Path) -> Result<Outcome, String> {
     let real = guard::check(path)?;
     let total = Tally::default();
-    remove(&real, &total).map_err(|_| "Something is using it, or Windows denied access.".to_string())?;
+    remove(&real, PICKED, &total).map_err(why)?;
     let (status, freed, reason) = total.result();
     Ok(Outcome {
         id: path.to_string_lossy().into_owned(),
@@ -117,8 +124,9 @@ fn one(i: &Item, rules: &Rules) -> Outcome {
     if !still_valid(i, rules) {
         return skipped(i, "It changed since the scan");
     }
-    // The user can add folders of their own, so these get the guard too.
-    if i.area == Area::Build {
+    // The user can add folders of their own, and settings of other tools say where caches are.
+    // Temp itself must stay, so what is in it is checked one by one.
+    if i.clean != Clean::OldTemp {
         if let Err(why) = guard::check(path) {
             return skipped(i, &why);
         }
@@ -130,7 +138,7 @@ fn one(i: &Item, rules: &Rules) -> Outcome {
             let total = Tally::default();
             let entries = moult_scan::old_temp_entries(path, &Progress::default());
             entries.par_iter().for_each(|e| {
-                if remove(e, &total).is_err() {
+                if guard::check(e).is_err() || remove(e, REMOVING, &total).is_err() {
                     total.failed.fetch_add(1, Ordering::Relaxed);
                 }
             });
@@ -149,9 +157,16 @@ fn one(i: &Item, rules: &Rules) -> Outcome {
 
 fn folder(i: &Item, path: &Path) -> Outcome {
     let total = Tally::default();
-    match remove(path, &total) {
+    match remove(path, REMOVING, &total) {
         Ok(()) => total.outcome(i),
-        Err(_) => skipped(i, "Something is using it, or Windows denied access"),
+        Err(e) => skipped(i, why(e).trim_end_matches('.')),
+    }
+}
+
+fn why(e: io::Error) -> String {
+    match e.kind() {
+        io::ErrorKind::ResourceBusy => e.to_string(),
+        _ => "Something is using it, or Windows denied access.".into(),
     }
 }
 
@@ -206,11 +221,22 @@ fn on_path(name: &str) -> Option<PathBuf> {
 struct Tally {
     freed: AtomicU64,
     failed: AtomicU64,
+    /// Files and folders that are gone, even if they were empty.
+    gone: AtomicU64,
 }
 impl Tally {
+    fn add(&self, o: &Tally) {
+        for (to, from) in [
+            (&self.freed, &o.freed),
+            (&self.failed, &o.failed),
+            (&self.gone, &o.gone),
+        ] {
+            to.fetch_add(from.load(Ordering::Relaxed), Ordering::Relaxed);
+        }
+    }
     fn result(&self) -> (Status, u64, Option<String>) {
         let (freed, failed) = (self.freed.load(Ordering::Relaxed), self.failed.load(Ordering::Relaxed));
-        let status = match (failed, freed) {
+        let status = match (failed, self.gone.load(Ordering::Relaxed)) {
             (0, _) => Status::Cleaned,
             (_, 0) => Status::Skipped,
             _ => Status::Partly,
@@ -228,23 +254,84 @@ impl Tally {
     }
 }
 
-/// Removes a file or a whole folder. An error means nothing was touched.
-fn remove(path: &Path, total: &Tally) -> io::Result<()> {
+/// What something the user picked is called while it is deleted. The scanner doesn't know this
+/// name, so what a crash leaves of it is never offered as an interrupted clean.
+const PICKED: &str = ".moult-deleting-";
+
+/// A program or part of one in here that is running. Windows still lets its folder be renamed.
+fn running(path: &Path) -> Option<PathBuf> {
+    const CODE: &[&str] = &["exe", "dll", "node", "pyd", "ocx", "cpl", "sys", "com", "scr"];
+    let held = |p: &Path, m: &fs::Metadata| {
+        let code = p
+            .extension()
+            .is_some_and(|x| CODE.iter().any(|c| x.eq_ignore_ascii_case(c)));
+        // Asking to write, which changes nothing, is refused while Windows runs it.
+        code && !online_only(m)
+            && fs::OpenOptions::new().write(true).open(p).is_err_and(|e| {
+                let n = e.raw_os_error().unwrap_or(0) as u32;
+                n == ERROR_SHARING_VIOLATION || n == ERROR_USER_MAPPED_FILE
+            })
+    };
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_dir() {
+        return (!meta.is_symlink() && held(path, &meta)).then(|| path.into());
+    }
+    let mut subs = Vec::new();
+    for e in fs::read_dir(path).into_iter().flatten().flatten() {
+        let Ok(m) = e.metadata() else { continue };
+        if m.is_dir() {
+            subs.push(e.path());
+        } else if !m.is_symlink() && held(&e.path(), &m) {
+            return Some(e.path());
+        }
+    }
+    subs.par_iter().find_map_any(|d| running(d))
+}
+
+/// In OneDrive or similar, and not on this disk. Opening it could download it.
+fn online_only(m: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    m.file_attributes()
+        & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
+        != 0
+}
+
+/// Removes a file or a whole folder, which starts with `aside` while that takes. An error means
+/// nothing was touched.
+fn remove(path: &Path, aside: &str, all: &Tally) -> io::Result<()> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?.to_string_lossy();
     let name = name.trim_start_matches(REMOVING);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let aside = path.with_file_name(format!("{REMOVING}{}-{n}-{name}", std::process::id()));
+    let picked = aside == PICKED;
+    let aside = path.with_file_name(format!("{aside}{}-{n}-{name}", std::process::id()));
     if aside.exists() {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
+    if let Some(busy) = running(path) {
+        let busy = busy.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        return Err(io::Error::new(
+            io::ErrorKind::ResourceBusy,
+            format!("{busy} is running from there. Close it first."),
+        ));
+    }
     fs::rename(path, &aside)?;
+    let total = &Tally::default();
     let meta = fs::symlink_metadata(&aside)?;
     if meta.is_dir() {
         tree(&aside, total);
     } else {
         file(&aside, &meta, total);
     }
+    let untouched = total.failed.load(Ordering::Relaxed) > 0 && total.gone.load(Ordering::Relaxed) == 0;
+    // Give back its name. What is left of a cache keeps the other one, so no tool trusts it.
+    if (untouched || picked) && fs::symlink_metadata(&aside).is_ok() && !path.exists() {
+        fs::rename(&aside, path)?;
+        if untouched {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    all.add(total);
     Ok(())
 }
 
@@ -263,7 +350,9 @@ fn tree(dir: &Path, total: &Tally) {
         }
     }
     subs.par_iter().for_each(|d| tree(d, total));
-    if fs::remove_dir(dir).is_err() && (unlock(dir).is_err() || fs::remove_dir(dir).is_err()) {
+    if fs::remove_dir(dir).is_ok() || (unlock(dir).is_ok() && fs::remove_dir(dir).is_ok()) {
+        total.gone.fetch_add(1, Ordering::Relaxed);
+    } else {
         // A folder that isn't empty holds a failure that is already counted.
         if fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none()) {
             total.failed.fetch_add(1, Ordering::Relaxed);
@@ -284,6 +373,7 @@ fn file(path: &Path, meta: &fs::Metadata, total: &Tally) {
     };
     // Never clear attributes through a link: that would change its target.
     if delete().is_ok() || (!meta.is_symlink() && unlock(path).is_ok() && delete().is_ok()) {
+        total.gone.fetch_add(1, Ordering::Relaxed);
         if !meta.is_symlink() {
             total.freed.fetch_add(meta.len(), Ordering::Relaxed);
         }
@@ -375,6 +465,53 @@ mod tests {
         assert!(a.exists() && b.exists());
         drop(open);
         assert_eq!(run(&items)[0].status, Status::Cleaned);
+    }
+
+    #[test]
+    fn a_folder_with_a_running_program_is_left_whole() {
+        let t = tempfile::tempdir().unwrap();
+        put(t.path(), "package.json");
+        let a = put(t.path(), "node_modules/a");
+        let exe = t.path().join("node_modules").join("tool.exe");
+        let ping = PathBuf::from(env::var_os("SystemRoot").unwrap()).join(r"System32\PING.EXE");
+        fs::copy(ping, &exe).unwrap();
+        let mut child = quiet(&exe).args(["-n", "60", "127.0.0.1"]).spawn().unwrap();
+        let items = found(t.path());
+        let o = run(&items);
+        let picked = purge(&t.path().join("node_modules"));
+        let whole = a.exists() && exe.exists();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(o[0].status, Status::Skipped);
+        assert!(o[0].reason.as_ref().unwrap().contains("tool.exe"), "{o:?}");
+        assert!(picked.is_err() && whole);
+        // Windows can hold on for a moment.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert_eq!(run(&items)[0].status, Status::Cleaned);
+    }
+
+    #[test]
+    fn what_cannot_be_deleted_gets_its_name_back() {
+        let t = tempfile::tempdir().unwrap();
+        let pick = t.path().join("pick");
+        let a = put(t.path(), "pick/a");
+        let icacls = |path: &Path, args: &[&str]| {
+            let o = quiet("icacls").arg(path).args(args).output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        };
+        // Its folder can still be renamed, but the file can't be deleted.
+        let me = env::var("USERNAME").unwrap();
+        icacls(&a, &["/deny", &format!("{me}:(DE)")]);
+        icacls(&pick, &["/deny", &format!("{me}:(DC)")]);
+        let o = purge(&pick);
+        let back = a.exists() && fs::read_dir(t.path()).unwrap().count() == 1;
+        // Part of it goes this time, and the rest is still where it was.
+        let b = put(t.path(), "pick/sub/b");
+        let part = purge(&pick);
+        let kept = a.exists() && !b.exists();
+        icacls(&pick, &["/reset", "/t"]);
+        assert!(o.is_err() && back, "{o:?}");
+        assert!(kept, "{part:?}");
     }
 
     #[test]

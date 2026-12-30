@@ -17,7 +17,8 @@ mod windows;
 use std::{
     collections::HashMap,
     fs,
-    path::PathBuf,
+    io::Write,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc, Mutex,
@@ -59,6 +60,8 @@ struct App {
     apps: Mutex<HashMap<String, apps::App>>,
     /// Set while cleaning.
     clean: Mutex<Option<Arc<Progress>>>,
+    /// Set once the user chose to stop and close.
+    closing: AtomicBool,
     repos: Mutex<Option<Arc<Progress>>>,
     /// The scan of a server's disk that is running.
     remote: Mutex<Option<Arc<Progress>>>,
@@ -94,23 +97,49 @@ fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
         .join("settings.json"))
 }
 
+/// Only for what does no harm when the file is damaged. Anything that cleans uses `load`:
+/// the rules someone turned off are in there.
 fn settings(app: &AppHandle) -> Settings {
-    settings_file(app)
-        .ok()
-        .and_then(|f| fs::read_to_string(f).ok())
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    load(app).unwrap_or_default()
+}
+
+fn load(app: &AppHandle) -> Result<Settings, String> {
+    read(&settings_file(app)?)
+}
+fn read(file: &Path) -> Result<Settings, String> {
+    let damaged = |_| {
+        format!(
+            "Your settings file is damaged, so Moult left it alone and won’t clean anything. Fix or delete {}",
+            file.display()
+        )
+    };
+    match fs::read_to_string(file) {
+        Ok(s) => serde_json::from_str(&s).map_err(damaged),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+        Err(e) => Err(format!("Couldn’t read your settings: {e}")),
+    }
 }
 
 /// Changes one setting and keeps the others.
 fn save(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
-    let file = settings_file(app)?;
-    let mut settings = settings(app);
+    write(&settings_file(app)?, change)
+}
+/// One change at a time, and into a new file first, so a full disk or a power cut can't lose the rest.
+fn write(file: &Path, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap();
+    let mut settings = read(file)?;
     change(&mut settings);
     let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    let part = file.with_extension("json.new");
     fs::create_dir_all(file.parent().expect("settings file has a folder"))
-        .and_then(|_| fs::write(&file, text))
-        .map_err(|e| format!("Couldn't save your settings: {e}"))
+        .and_then(|_| {
+            let mut f = fs::File::create(&part)?;
+            f.write_all(text.as_bytes())?;
+            f.sync_all()
+        })
+        .and_then(|_| fs::rename(&part, file))
+        .map_err(|e| format!("Couldn’t save your settings: {e}"))
 }
 
 fn roots(app: &AppHandle) -> Vec<PathBuf> {
@@ -147,6 +176,8 @@ fn scan(app: AppHandle, state: State<App>, channel: Channel<Message>) -> Result<
     if state.clean.lock().unwrap().is_some() {
         return Err("Wait for cleaning to finish, then scan again.".into());
     }
+    let settings = load(&app)?;
+    let roots = settings.roots.unwrap_or_else(moult_scan::suggested_roots);
     let progress = Arc::new(Progress::default());
     if let Some(old) = state.scan.lock().unwrap().replace(progress.clone()) {
         old.cancel();
@@ -159,7 +190,7 @@ fn scan(app: AppHandle, state: State<App>, channel: Channel<Message>) -> Result<
         }))
     };
     with_updates(&progress, Duration::from_millis(150), files, || {
-        moult_scan::scan(&roots(&app), &settings(&app).rules, &progress, &|e| {
+        moult_scan::scan(&roots, &settings.rules, &progress, &|e| {
             if let Event::Item(i) = &e {
                 // A cancelled scan may still be ending while a new one runs.
                 if !progress.is_cancelled() {
@@ -243,74 +274,122 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            info,
-            set_roots,
-            pick_folder,
-            scan,
-            cancel_scan,
-            folders::scan_drive,
-            folders::folder_map,
-            folders::folder_list,
-            folders::biggest_files,
-            folders::sizes,
-            cleaning::clean,
-            cleaning::docker_remove,
-            cleaning::compact_plan,
-            cleaning::compact,
-            cleaning::cancel_clean,
-            cleaning::stop_and_close,
-            cleaning::can_remove,
-            cleaning::why_not,
-            cleaning::remove,
-            cleaning::empty_bin,
-            windows::memory,
-            windows::hibernate,
-            windows::slim_page_file,
-            windows::open_folder,
-            windows::reveal,
-            windows::app_folders,
-            windows::uninstall,
-            windows::open_apps_settings,
-            windows::buy_coffee,
-            git::scan_repos,
-            git::fetch_repo,
-            git::push_repo,
-            git::open_remote,
-            git::remove_repo,
-            network::devices,
-            network::host_key,
-            network::pick_key,
-            network::add_device,
-            network::remove_device,
-            network::check_device,
-            network::open_device,
-            network::scan_device,
-            network::cancel_device,
-            network::device_items,
-            network::allow_cleaning,
-            network::device_why_not,
-            network::plan_device,
-            network::clean_device,
-            rules::rules,
-            rules::set_rules,
-            rules::auto_servers,
-            rules::set_auto_servers,
-            portable::portable,
-            tidy::tidy,
-            tidy::set_tidy,
-            tidy::tidy_found,
-            tidy::tidy_answer,
-            update::auto_update,
-            update::set_auto_update,
-            update::check_update,
-            update::install_update,
-            update::open_download,
-            users::pc_users,
-            users::open_users,
-            users::user_size,
-            users::remove_users
-        ])
+        .invoke_handler(|call| {
+            // Everything else in this window would run as administrator too.
+            let window = call.message.webview_ref().label().to_string();
+            if window == users::WINDOW && !users::COMMANDS.contains(&call.message.command()) {
+                call.resolver.reject("Not in this window.");
+                return true;
+            }
+            handle_call(call)
+        })
         .run(tauri::generate_context!())
         .expect("could not start Moult");
+}
+
+fn handle_call(call: tauri::ipc::Invoke) -> bool {
+    let known: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![
+        info,
+        set_roots,
+        pick_folder,
+        scan,
+        cancel_scan,
+        folders::scan_drive,
+        folders::folder_map,
+        folders::folder_list,
+        folders::biggest_files,
+        folders::sizes,
+        cleaning::clean,
+        cleaning::docker_remove,
+        cleaning::compact_plan,
+        cleaning::compact,
+        cleaning::cancel_clean,
+        cleaning::stop_and_close,
+        cleaning::can_remove,
+        cleaning::why_not,
+        cleaning::remove,
+        cleaning::empty_bin,
+        windows::memory,
+        windows::hibernate,
+        windows::slim_page_file,
+        windows::open_folder,
+        windows::reveal,
+        windows::app_folders,
+        windows::uninstall,
+        windows::open_apps_settings,
+        windows::buy_coffee,
+        git::scan_repos,
+        git::fetch_repo,
+        git::push_repo,
+        git::open_remote,
+        git::remove_repo,
+        network::devices,
+        network::host_key,
+        network::pick_key,
+        network::add_device,
+        network::remove_device,
+        network::check_device,
+        network::open_device,
+        network::scan_device,
+        network::cancel_device,
+        network::device_items,
+        network::allow_cleaning,
+        network::device_why_not,
+        network::plan_device,
+        network::clean_device,
+        rules::rules,
+        rules::set_rules,
+        rules::auto_servers,
+        rules::set_auto_servers,
+        portable::portable,
+        tidy::tidy,
+        tidy::set_tidy,
+        tidy::tidy_found,
+        tidy::tidy_answer,
+        update::auto_update,
+        update::set_auto_update,
+        update::check_update,
+        update::install_update,
+        update::open_download,
+        users::pc_users,
+        users::open_users,
+        users::user_size,
+        users::remove_users
+    ];
+    known(call)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_settings_file_is_never_replaced() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("new").join("settings.json");
+        write(&file, |s| s.rules.off = vec!["cache/npm".into()]).unwrap();
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let file = &file;
+                s.spawn(move || write(file, |s| s.rules.off.push(format!("cache/{i}"))).unwrap());
+            }
+        });
+        assert_eq!(read(&file).unwrap().rules.off.len(), 9, "no change is lost");
+        fs::write(&file, "{\"rules\": {\"off\"").unwrap();
+        assert!(read(&file).is_err());
+        assert!(write(&file, |s| s.skip_updates = true).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{\"rules\": {\"off\"");
+    }
+
+    #[test]
+    fn nothing_starts_while_something_is_removed_or_moult_closes() {
+        let app = App::default();
+        let first = cleaning::Only::new(&app).unwrap();
+        assert!(cleaning::Only::new(&app).is_err());
+        assert!(app.clean.lock().unwrap().is_some(), "so closing asks first");
+        drop(first);
+        assert!(app.clean.lock().unwrap().is_none());
+        app.closing.store(true, Ordering::Relaxed);
+        assert!(cleaning::Only::new(&app).is_err());
+    }
 }

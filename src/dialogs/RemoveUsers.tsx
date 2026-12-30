@@ -48,7 +48,7 @@ export function RemoveUsers({ computer, users, sizes, onClose }: { computer: str
             <li className="row two" key={u.sid}>
               <div>
                 <b>{u.name}</b>
-                <span className="meta">{!s ? 'Not measured, so check their folder first' : s.personal.length ? s.personal.map(([n, b]) => `${n} ${size(b)}`).join(' · ') : 'Nothing in Desktop, Documents or their other folders'}</span>
+                <span className="meta">{!s ? 'Not measured, so check their folder first' : s.personal.length ? s.personal.map(([n, b]) => `${n} ${size(b)}`).join(' · ') : 'Only settings and app data found'}{s && s.unreadable > 0 && `. ${s.unreadable.toLocaleString()} item${s.unreadable === 1 ? '' : 's'} couldn’t be read, so check their folder first`}</span>
                 <span className="path">{u.folder}</span>
               </div>
               <span className="num">{s ? size(s.bytes) : ''}</span>

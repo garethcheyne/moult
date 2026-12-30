@@ -34,6 +34,7 @@ export function DockerPage({ docker, items, onRemoved, onCompacted, selected, to
         <h2>{trapped ? `Docker is holding ${size(trapped.bytes)} it isn’t using` : `Docker is using ${size(total(items))}`}</h2>
         {trapped && compact}
       </div>
+      {docker.unknown && <p className="note warn" role="alert">Docker is running, but didn’t say what it holds, so the list below is missing things. Scan again in a moment.</p>}
       <Split items={items} />
       {trapped && docker.diskBytes !== null && docker.usedBytes !== null && (
         <p className="note group">

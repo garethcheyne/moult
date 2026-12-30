@@ -12,7 +12,7 @@ use std::{
 use rayon::prelude::*;
 
 use crate::{
-    millis, quiet,
+    inside, millis, quiet,
     rules::{Builtin, Rules},
     size, Area, Clean, Event, Item, Progress, Safety, REMOVING,
 };
@@ -241,6 +241,30 @@ const ORPHANS: &[&str] = &["node_modules", ".venv", "venv"];
 
 /// Folders that never hold projects.
 pub(crate) const SKIP: &[&str] = &[".git", ".hg", ".svn", "$recycle.bin", "system volume information"];
+/// Where programs and editors keep parts of themselves. Some hold a `node_modules` beside a
+/// `package.json`, like a project, but would stop working without it.
+const PROGRAMS: &[&str] = &[
+    "appdata",
+    ".vscode",
+    ".vscode-insiders",
+    ".vscode-oss",
+    ".vscode-server",
+    ".cursor",
+    ".windsurf",
+];
+const AT_THE_TOP: &[&str] = &["windows", "program files", "program files (x86)", "programdata"];
+
+/// Whether a folder belongs to installed programs, not to projects.
+fn installed(path: &Path, name: &str) -> bool {
+    let inside = path.parent();
+    let parent = inside.and_then(|p| p.file_name()).unwrap_or_default();
+    SKIP.contains(&name)
+        || PROGRAMS.contains(&name)
+        || (AT_THE_TOP.contains(&name) && inside.is_some_and(|p| p.parent().is_none()))
+        // An Electron app, and Scoop's programs.
+        || (name == "app" && parent.eq_ignore_ascii_case("resources"))
+        || (name == "scoop" && path.join("shims").is_dir())
+}
 
 struct Found {
     path: PathBuf,
@@ -330,11 +354,19 @@ fn added_hit(path: &Path, rules: &Rules) -> Option<Hit> {
     })
 }
 
-fn walk(dir: &Path, root: &Path, in_git: bool, rules: &Rules, progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
+/// Returns when anything in here, apart from build output, last changed.
+fn walk(
+    dir: &Path,
+    root: &Path,
+    in_git: bool,
+    rules: &Rules,
+    progress: &Progress,
+    emit: &(dyn Fn(Event) + Sync),
+) -> u64 {
     if progress.is_cancelled() {
-        return;
+        return 0;
     }
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
     let (mut files, mut dirs, mut newest) = (Vec::new(), Vec::new(), 0);
     let mut in_git = in_git;
     for e in entries.flatten() {
@@ -344,7 +376,7 @@ fn walk(dir: &Path, root: &Path, in_git: bool, rules: &Rules, progress: &Progres
         let name = name.to_lowercase();
         in_git |= name == ".git";
         if t.is_dir() {
-            if !SKIP.contains(&name.as_str()) {
+            if !installed(&e.path(), &name) {
                 files.push(format!("{name}/"));
                 dirs.push((e.path(), name));
             }
@@ -353,20 +385,40 @@ fn walk(dir: &Path, root: &Path, in_git: bool, rules: &Rules, progress: &Progres
             files.push(name);
         }
     }
-    dirs.into_par_iter().for_each(|(path, name)| {
+    let (mut ordinary, mut output) = (Vec::new(), Vec::new());
+    for (path, name) in dirs {
         if rules.folder(&path).is_some() {
-            return;
+            continue;
         }
-        let rule = match classify(&name, &files, rules) {
-            Seen::Ordinary => return walk(&path, root, in_git, rules, progress, emit),
-            Seen::Off => return,
-            Seen::Known(hit) => Some(hit),
-            Seen::Orphan => None,
-        };
+        match classify(&name, &files, rules) {
+            Seen::Ordinary => ordinary.push(path),
+            Seen::Off => {}
+            Seen::Known(hit) => output.push((path, Some(hit))),
+            Seen::Orphan => output.push((path, None)),
+        }
+    }
+    // The project's own files say whether someone still works on it, so they come first.
+    let deeper = ordinary
+        .into_par_iter()
+        .map(|path| walk(&path, root, in_git, rules, progress, emit))
+        .max();
+    let newest = newest.max(deeper.unwrap_or(0));
+    output.into_par_iter().for_each(|(path, rule)| {
         if let Some(item) = measure(Found { path, rule, in_git }, dir, root, newest, progress) {
             emit(Event::Item(item));
         }
     });
+    newest
+}
+
+/// Whether a folder is build output by the built-in rules, going by its name and what is beside it.
+pub(crate) fn output(project: &Path, name: &str) -> bool {
+    let known = every().any(|r| r.dir.eq_ignore_ascii_case(name));
+    known
+        && matches!(
+            classify(&name.to_lowercase(), &beside(project), &Rules::default()),
+            Seen::Known(_)
+        )
 }
 
 fn classify(name: &str, files: &[String], rules: &Rules) -> Seen {
@@ -411,17 +463,10 @@ fn classify(name: &str, files: &[String], rules: &Rules) -> Seen {
     }
 }
 
-/// The label a folder would get if it were scanned now.
-pub fn label_now(path: &Path, rules: &Rules) -> Option<Safety> {
-    let project = path.parent()?;
-    let name = path.file_name()?.to_str()?;
-    // A link in its place would lead somewhere that was never scanned.
-    if !fs::symlink_metadata(path).ok()?.file_type().is_dir() {
-        return None;
-    }
-    let files: Vec<String> = fs::read_dir(project)
-        .ok()?
-        .flatten()
+/// The names in a folder, in lower case. Those of folders end in `/`.
+fn beside(project: &Path) -> Vec<String> {
+    let entries = fs::read_dir(project).into_iter().flatten().flatten();
+    entries
         .filter_map(|e| {
             let (kind, name) = (e.file_type().ok()?, e.file_name().to_str()?.to_lowercase());
             match (kind.is_dir(), kind.is_file()) {
@@ -430,7 +475,18 @@ pub fn label_now(path: &Path, rules: &Rules) -> Option<Safety> {
                 _ => None,
             }
         })
-        .collect();
+        .collect()
+}
+
+/// The label a folder would get if it were scanned now.
+pub fn label_now(path: &Path, rules: &Rules) -> Option<Safety> {
+    let project = path.parent()?;
+    let name = path.file_name()?.to_str()?;
+    // A link in its place would lead somewhere that was never scanned.
+    if !fs::symlink_metadata(path).ok()?.file_type().is_dir() {
+        return None;
+    }
+    let files = beside(project);
     let rule = match added_hit(path, rules) {
         Some(hit) => Some(hit),
         None => match classify(&name.to_lowercase(), &files, rules) {
@@ -444,7 +500,11 @@ pub fn label_now(path: &Path, rules: &Rules) -> Option<Safety> {
     } else {
         Git::NoRepo
     };
-    Some(label(rule, git).0)
+    let safety = label(rule, git).0;
+    Some(match inside::loss(path) {
+        Some(_) => Data,
+        None => safety,
+    })
 }
 
 fn measure(f: Found, project: &Path, root: &Path, project_newest: u64, progress: &Progress) -> Option<Item> {
@@ -458,11 +518,13 @@ fn measure(f: Found, project: &Path, root: &Path, project_newest: u64, progress:
     } else {
         Git::NoRepo
     };
-    let (safety, note) = label(f.rule, git);
-    let last_commit = fs::metadata(project.join(".git/logs/HEAD"))
-        .and_then(|m| m.modified())
-        .map_or(0, millis);
-    let last = s.newest.max(project_newest).max(last_commit);
+    let (mut safety, mut note) = label(f.rule, git);
+    if safety != Data && (s.telling || dir_name.eq_ignore_ascii_case(".terraform")) {
+        if let Some(why) = inside::loss(&f.path) {
+            (safety, note) = (Data, why);
+        }
+    }
+    let last = s.newest.max(project_newest).max(last_commit(project));
     let name = match project.strip_prefix(root) {
         Ok(p) if !p.as_os_str().is_empty() => p.to_string_lossy().replace('\\', "/"),
         _ => root
@@ -492,15 +554,28 @@ fn measure(f: Found, project: &Path, root: &Path, project_newest: u64, progress:
     })
 }
 
+/// When something was last committed here. In a second working folder or a submodule, `.git` is a
+/// file that says where its history is.
+fn last_commit(project: &Path) -> u64 {
+    let dot = project.join(".git");
+    let history = match fs::read_to_string(&dot) {
+        Ok(s) => project.join(s.trim().trim_start_matches("gitdir:").trim()),
+        Err(_) => dot,
+    };
+    fs::metadata(history.join("logs").join("HEAD"))
+        .and_then(|m| m.modified())
+        .map_or(0, millis)
+}
+
 fn label(rule: Option<Hit>, git: Git) -> (Safety, &'static str) {
     match (rule, git) {
         (_, Git::HasTracked) => (Data, "Holds files that are committed to Git"),
+        (_, Git::Failed) => (Data, "Git couldn't check it, so check it first"),
         (None, _) => (Data, "No project file beside it, so it may not come back"),
         (Some(r), Git::Ignored) => (r.safety, r.how),
         (Some(r), _) if !r.ambiguous => (r.safety, r.how),
         (Some(_), Git::NotIgnored) => (Data, "Not ignored by Git, so check it first"),
         (Some(_), Git::NoRepo) => (Data, "Not in a Git repository, so check it first"),
-        (Some(_), _) => (Data, "Git couldn't check it, so check it first"),
     }
 }
 
@@ -525,14 +600,18 @@ fn ask_git(project: &Path, name: &str) -> Git {
             .output()
             .ok()
     };
-    match git(&["ls-files", "--", name]) {
+    // Windows doesn't tell `Build` from `build`, so Git mustn't either.
+    match git(&["ls-files", "--", &format!(":(icase,literal){name}")]) {
         Some(o) if o.status.success() && !o.stdout.is_empty() => return Git::HasTracked,
         Some(o) if o.status.success() => {}
         _ => return Git::Failed,
     }
-    match git(&["check-ignore", "-q", "--", &format!("{name}/")]).and_then(|o| o.status.code()) {
-        Some(0) => Git::Ignored,
-        Some(1) => Git::NotIgnored,
+    // If a made-up name is ignored too, everything here is, which says nothing about this folder.
+    let probe = "moult-asks-about-any-name";
+    match git(&["check-ignore", "--", &format!("{name}/"), &format!("{probe}/")]) {
+        Some(o) if o.status.code() == Some(1) => Git::NotIgnored,
+        Some(o) if o.status.success() && String::from_utf8_lossy(&o.stdout).contains(probe) => Git::NoRepo,
+        Some(o) if o.status.success() => Git::Ignored,
         _ => Git::Failed,
     }
 }
@@ -731,6 +810,145 @@ mod tests {
         let v = found_by(t.path(), &off);
         assert_eq!((v.len(), v[0].group.as_str()), (1, ".next"));
         assert_eq!(label_now(&t.path().join("node_modules"), &off), None);
+    }
+
+    fn commit(dir: &Path) {
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        run_git(dir, &["init", "-q"]);
+        run_git(dir, &["add", "."]);
+        run_git(dir, &[&who[..], &["commit", "-qm", "x"]].concat());
+    }
+
+    #[test]
+    fn work_in_a_repository_inside_is_never_build_output() {
+        let t = tempfile::tempdir().unwrap();
+        put(t.path(), "requirements.txt");
+        put(t.path(), ".venv/lib/x");
+        let venv = t.path().join(".venv");
+        let now = || (found(t.path())[0].safety, label_now(&venv, &Rules::default()).unwrap());
+        assert_eq!(now(), (Download, Download));
+        put(t.path(), ".venv/src/pkg/mine.py");
+        let pkg = venv.join("src").join("pkg");
+        commit(&pkg);
+        assert_eq!(now(), (Data, Data), "a commit with no remote");
+        // Pushed, so a clone brings it back.
+        run_git(t.path(), &["init", "-q", "--bare", "far.git"]);
+        run_git(
+            &pkg,
+            &["remote", "add", "origin", t.path().join("far.git").to_str().unwrap()],
+        );
+        run_git(&pkg, &["push", "-q", "origin", "HEAD"]);
+        assert_eq!(now(), (Download, Download));
+        fs::write(pkg.join("mine.py"), "changed").unwrap();
+        assert_eq!(now(), (Data, Data), "a change that isn't committed");
+        // Git would answer for the project around a repository it can't open.
+        fs::remove_file(pkg.join(".git").join("HEAD")).unwrap();
+        run_git(t.path(), &["init", "-q"]);
+        fs::write(t.path().join(".gitignore"), "*venv/\nfar.git\n").unwrap();
+        assert_eq!(now(), (Data, Data), "damaged");
+    }
+
+    #[test]
+    fn terraforms_own_records_are_kept() {
+        let t = tempfile::tempdir().unwrap();
+        put(t.path(), "main.tf");
+        put(t.path(), ".terraform/terraform.tfstate");
+        let at = t.path().join(".terraform");
+        let label = |p: &Path| label_now(p, &Rules::default());
+        assert_eq!(label(&at), Some(Download), "only says where the state is");
+        fs::write(at.join("environment"), "staging").unwrap();
+        assert_eq!((label(&at), found(t.path())[0].safety), (Some(Data), Data));
+
+        put(t.path(), "live/terragrunt.hcl");
+        put(t.path(), "live/.terragrunt-cache/a/b/main.tf");
+        run_git(t.path(), &["init", "-q"]);
+        fs::write(t.path().join(".gitignore"), ".terragrunt-cache/\n").unwrap();
+        let cache = t.path().join("live").join(".terragrunt-cache");
+        assert_eq!(label(&cache), Some(Download));
+        put(t.path(), "live/.terragrunt-cache/a/b/terraform.tfstate");
+        assert_eq!(label(&cache), Some(Data));
+    }
+
+    #[test]
+    fn git_must_ignore_this_folder_in_particular() {
+        let t = tempfile::tempdir().unwrap();
+        put(t.path(), "app/package.json");
+        put(t.path(), "app/build/notes");
+        run_git(t.path(), &["init", "-q"]);
+        for all in ["*\n", "/app/\n"] {
+            fs::write(t.path().join(".gitignore"), all).unwrap();
+            assert_eq!(found(t.path())[0].safety, Data, "{all}");
+        }
+        fs::write(t.path().join(".gitignore"), "build/\n").unwrap();
+        assert_eq!(found(t.path())[0].safety, Rebuild);
+        // Committed as `Build`, on a disk where that is the same folder.
+        run_git(t.path(), &["config", "core.ignorecase", "true"]);
+        fs::rename(t.path().join("app/build"), t.path().join("app/x")).unwrap();
+        fs::rename(t.path().join("app/x"), t.path().join("app/Build")).unwrap();
+        run_git(t.path(), &["add", "-f", "app/Build/notes"]);
+        fs::rename(t.path().join("app/Build"), t.path().join("app/x")).unwrap();
+        fs::rename(t.path().join("app/x"), t.path().join("app/build")).unwrap();
+        assert_eq!(found(t.path())[0].safety, Data);
+    }
+
+    #[test]
+    fn when_git_fails_everything_needs_a_look() {
+        let t = tempfile::tempdir().unwrap();
+        put(t.path(), "package.json");
+        put(t.path(), "node_modules/x/a");
+        assert_eq!(found(t.path())[0].safety, Download);
+        fs::write(t.path().join(".git"), "gitdir: nowhere").unwrap();
+        assert_eq!(found(t.path())[0].safety, Data);
+    }
+
+    #[test]
+    fn work_deeper_in_a_project_keeps_it_active() {
+        let t = tempfile::tempdir().unwrap();
+        for f in [
+            "web/package.json",
+            "web/node_modules/a",
+            "web/src/deep/a.ts",
+            "web/dist/a",
+        ] {
+            put(t.path(), f);
+        }
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(200 * 24 * 3600);
+        let age = |f: &str| {
+            let f = fs::File::options().write(true).open(t.path().join(f)).unwrap();
+            f.set_modified(old).unwrap();
+        };
+        for f in ["web/package.json", "web/node_modules/a", "web/dist/a"] {
+            age(f);
+        }
+        let last = || {
+            let v = found(t.path());
+            let i = v.iter().find(|i| i.group == "node_modules").unwrap();
+            i.last_active.unwrap()
+        };
+        assert!(last() > millis(old) + 1000);
+        age("web/src/deep/a.ts");
+        // Other build output says nothing about the project.
+        put(t.path(), "web/dist/b");
+        assert!(last() <= millis(old) + 1000);
+    }
+
+    #[test]
+    fn installed_programs_are_not_projects() {
+        let t = tempfile::tempdir().unwrap();
+        for f in [
+            "AppData/Local/x/package.json",
+            "AppData/Local/x/node_modules/a",
+            ".vscode/extensions/x/package.json",
+            ".vscode/extensions/x/node_modules/a",
+            "Tool/resources/app/package.json",
+            "Tool/resources/app/node_modules/a",
+        ] {
+            put(t.path(), f);
+        }
+        assert!(found(t.path()).is_empty());
+        put(t.path(), "app/package.json");
+        put(t.path(), "app/node_modules/a");
+        assert_eq!(found(t.path()).len(), 1);
     }
 
     #[test]

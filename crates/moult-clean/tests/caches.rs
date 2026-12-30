@@ -4,6 +4,7 @@
 
 use std::{
     env, fs,
+    os::windows::fs::FileTimesExt,
     path::Path,
     sync::Mutex,
     time::{Duration, SystemTime},
@@ -20,7 +21,10 @@ fn put(p: &Path) {
 #[test]
 fn a_home_folder() {
     let t = tempfile::tempdir().unwrap();
-    let (home, local, temp) = (t.path().join("home"), t.path().join("local"), t.path().join("temp"));
+    // As Windows lays it out, since the guard knows other users by where their folders are.
+    let home = t.path().join("home");
+    let local = home.join("AppData").join("Local");
+    let temp = local.join("Temp");
     for v in [
         "CARGO_HOME",
         "GRADLE_USER_HOME",
@@ -39,7 +43,7 @@ fn a_home_folder() {
     }
     env::set_var("USERPROFILE", &home);
     env::set_var("LOCALAPPDATA", &local);
-    env::set_var("APPDATA", t.path().join("roaming"));
+    env::set_var("APPDATA", home.join("AppData").join("Roaming"));
     env::set_var("TEMP", &temp);
     env::set_var("TMP", &temp);
     let npm = local.join("npm-cache");
@@ -52,7 +56,8 @@ fn a_home_folder() {
     put(&temp.join("new"));
     put(&temp.join("old"));
     let old = fs::File::options().write(true).open(temp.join("old")).unwrap();
-    old.set_modified(SystemTime::now() - Duration::from_secs(30 * 24 * 3600))
+    let then = SystemTime::now() - Duration::from_secs(30 * 24 * 3600);
+    old.set_times(fs::FileTimes::new().set_modified(then).set_created(then))
         .unwrap();
     drop(old);
 

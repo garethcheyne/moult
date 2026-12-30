@@ -9,7 +9,7 @@ use moult_scan::{
 use serde::Serialize;
 use tauri::AppHandle;
 
-use crate::{roots, save, settings};
+use crate::{load, roots, save, settings};
 
 #[derive(Serialize)]
 pub struct All {
@@ -19,18 +19,18 @@ pub struct All {
 }
 
 #[tauri::command(async)]
-pub fn rules(app: AppHandle) -> All {
-    All {
+pub fn rules(app: AppHandle) -> Result<All, String> {
+    Ok(All {
         builtin: builtin(),
-        rules: settings(&app).rules,
-    }
+        rules: load(&app)?.rules,
+    })
 }
 
 /// Saves the rules. What was added since is checked first, and all of it again
 /// before anything is cleaned.
 #[tauri::command(async)]
 pub fn set_rules(app: AppHandle, rules: Rules) -> Result<All, String> {
-    let old = settings(&app).rules;
+    let old = load(&app)?.rules;
     let mut new = Rules {
         off: rules.off,
         ..Rules::default()
@@ -59,7 +59,7 @@ pub fn set_rules(app: AppHandle, rules: Rules) -> Result<All, String> {
         new.folders.push(f);
     }
     save(&app, |s| s.rules = new)?;
-    Ok(self::rules(app))
+    self::rules(app)
 }
 
 /// A folder the user wants treated as build output, or why it can't be.

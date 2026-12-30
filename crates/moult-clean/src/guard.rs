@@ -1,8 +1,24 @@
 //! Places Moult never deletes, whoever asks.
 
 use std::{
-    env, fs, io,
-    path::{Path, PathBuf},
+    env,
+    ffi::OsString,
+    fs, io,
+    os::windows::ffi::OsStringExt,
+    path::{Component, Path, PathBuf},
+    ptr::null_mut,
+    sync::OnceLock,
+};
+
+use windows_sys::{
+    core::GUID,
+    Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{
+            FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures,
+            FOLDERID_Videos, SHGetKnownFolderPath,
+        },
+    },
 };
 
 /// These, everything in them, and everything above them.
@@ -69,6 +85,41 @@ const TOP: &[&str] = &[
 
 const WINDOWS: &str = "Windows needs that.";
 
+/// A path as it really is, in lower case.
+fn low(p: &Path) -> PathBuf {
+    let p = fs::canonicalize(p).unwrap_or(p.into()).to_string_lossy().to_lowercase();
+    PathBuf::from(p.strip_prefix(r"\\?\").unwrap_or(&p))
+}
+
+/// Where Windows really keeps Desktop, Documents and the others, which people and OneDrive move.
+fn moved() -> &'static [PathBuf] {
+    static FOUND: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    FOUND.get_or_init(|| {
+        let all = [
+            &FOLDERID_Desktop,
+            &FOLDERID_Documents,
+            &FOLDERID_Downloads,
+            &FOLDERID_Pictures,
+            &FOLDERID_Music,
+            &FOLDERID_Videos,
+        ];
+        let find = |id: &GUID| {
+            let mut out = null_mut();
+            // SAFETY: Windows allocates the text, which ends in a null and is freed once.
+            unsafe {
+                let ok = SHGetKnownFolderPath(id, 0, null_mut(), &mut out) == 0 && !out.is_null();
+                let path = ok.then(|| {
+                    let n = (0..).take_while(|&i| *out.add(i) != 0).count();
+                    PathBuf::from(OsString::from_wide(std::slice::from_raw_parts(out, n)))
+                });
+                CoTaskMemFree(out.cast());
+                path
+            }
+        };
+        all.into_iter().filter_map(find).map(|p| low(&p)).collect()
+    })
+}
+
 /// The real path to delete, or why it must stay.
 pub fn check(path: &Path) -> Result<PathBuf, String> {
     let gone = |e: io::Error| match e.kind() {
@@ -77,6 +128,11 @@ pub fn check(path: &Path) -> Result<PathBuf, String> {
     };
     if !path.is_absolute() {
         return Err("That isn’t a full path.".into());
+    }
+    // Windows drops these when it opens a path, so `x.` would lead to `x`, and `...` to its parent.
+    let odd = |c: &std::ffi::OsStr| c.to_string_lossy().ends_with(['.', ' ']);
+    if path.components().any(|c| matches!(c, Component::Normal(n) if odd(n))) {
+        return Err("Its name ends in a dot or a space, and Windows would open something else instead.".into());
     }
     // Checked before opening it: Windows keeps some of these locked.
     let mut parts = path.components().skip(2);
@@ -134,7 +190,13 @@ pub fn check(path: &Path) -> Result<PathBuf, String> {
     {
         return Err("Your keys or saved sign-ins are in there, and nothing can bring them back.".into());
     }
-    if ITSELF.iter().filter_map(place).any(|p| p.starts_with(&target)) {
+    if let Some(disk) = moult_scan::docker::moved_to().map(|p| low(&p)) {
+        if disk.starts_with(&target) || target.starts_with(&disk) {
+            return Err("Docker keeps its disk there, with every image, volume and container.".into());
+        }
+    }
+    let mut own = ITSELF.iter().filter_map(place).chain(moved().iter().cloned());
+    if own.any(|p| p.starts_with(&target)) {
         return Err("Windows expects that folder. You can delete what’s inside it.".into());
     }
     if let Some(home) = place(&("USERPROFILE", "")) {
@@ -175,6 +237,7 @@ mod tests {
             env::current_exe().unwrap(),
             env::current_exe().unwrap().parent().unwrap().into(),
             PathBuf::from("relative"),
+            PathBuf::from(r"\\localhost\c$\Users"),
             PathBuf::from(r"C:\no such folder"),
         ] {
             assert!(check(&p).is_err(), "{} must be refused", p.display());
@@ -185,6 +248,29 @@ mod tests {
     fn locked_system_files_give_the_real_reason() {
         for f in ["pagefile.sys", "hiberfil.sys", "SwapFile.sys"] {
             assert_eq!(check(&PathBuf::from(r"C:\").join(f)), Err(WINDOWS.into()));
+        }
+    }
+
+    #[test]
+    fn a_name_windows_would_change_is_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let precious = t.path().join("x");
+        fs::create_dir(&precious).unwrap();
+        // Only this way of writing a path keeps the dot, as other systems do.
+        let real = fs::canonicalize(t.path()).unwrap().join("x.");
+        fs::create_dir(&real).unwrap();
+        for name in ["x.", "x ", "...", "x. .", r"x.\y"] {
+            assert!(check(&t.path().join(name)).is_err(), "{name:?}");
+        }
+        assert!(check(&t.path().join("x").join("..").join("x")).is_ok());
+        fs::remove_dir(real).unwrap();
+    }
+
+    #[test]
+    fn folders_people_move_are_known() {
+        assert!(!moved().is_empty());
+        for p in moved().iter().filter(|p| p.is_dir()) {
+            assert!(check(p).is_err(), "{}", p.display());
         }
     }
 

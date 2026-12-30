@@ -14,6 +14,9 @@ safe to remove, and what it costs to get back.
   them together. Mailboxes, databases and app files are labelled "Check first".
 - **Dev caches:** `node_modules`, `.next`, `target`, `bin`/`obj`, npm, Cargo, Gradle,
   NuGet, Playwright and more, with search and a filter for projects unused for 3 months.
+- **Git:** compares every repository in your project folders with its live remote. Shows
+  which are safe to remove, which hold work that exists only on this PC, and which project
+  folders aren't in Git. Push, remove build files or remove repositories, one or all at once.
 - **Docker:** images, volumes, build cache, and the free space trapped in Docker
   Desktop's virtual disk. Remove what you don't need, then compact the disk: Moult stops
   Docker, shrinks the disk and starts everything again.

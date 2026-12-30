@@ -5,16 +5,17 @@ import {
   type Docker, type Drive, type Item, type Message, type Outcome, type Owned,
 } from './model'
 import { DockerView } from './DockerView'
+import { GitView, useRepos } from './GitView'
 import { DriveView, FilesView } from './DriveView'
 import { Menu, Remove, RemoveMany, Uninstall, actionsFor, menuAt, type MenuAt, type Target } from './Menu'
 import { Dialog, Dot, Key, ListRow, type Ctx } from './ui'
 import { WindowsView } from './WindowsView'
 
-type Tab = 'drive' | 'files' | 'dev' | 'docker' | 'windows'
+type Tab = 'drive' | 'files' | 'dev' | 'docker' | 'windows' | 'git'
 type Info = { drives: Drive[]; roots: string[] }
 type Found = { items: Item[]; docker: Docker | null; files: number; badRoots: string[] }
 const EMPTY: Found = { items: [], docker: null, files: 0, badRoots: [] }
-const TABS: [Tab, string][] = [['drive', 'Folders'], ['files', 'Biggest files'], ['dev', 'Dev caches'], ['docker', 'Docker'], ['windows', 'Windows']]
+const TABS: [Tab, string][] = [['drive', 'Folders'], ['files', 'Biggest files'], ['dev', 'Dev caches'], ['git', 'Git'], ['docker', 'Docker'], ['windows', 'Windows']]
 const THREE_MONTHS = 91 * 86_400_000
 const FIRST = 6
 
@@ -36,7 +37,7 @@ export function App() {
   const [many, setMany] = useState<{ targets: Target[]; forGood: boolean } | null>(null)
   const [owned, setOwned] = useState<Owned[]>([])
   const [leaving, setLeaving] = useState<Owned | null>(null)
-  const [single, setSingle] = useState<Item | null>(null)
+  const [single, setSingle] = useState<Item[] | null>(null)
   const run = useRef(0)
 
   const scan = useCallback(async () => {
@@ -127,7 +128,7 @@ export function App() {
   const busy = scanning || !!walking
   const apps = useMemo(() => owners(owned), [owned])
   const leavingFolders = useMemo(() => owned.filter((o) => o.id === leaving?.id), [owned, leaving])
-  const ctx: Ctx = { apps, busy, removeMany: (targets, forGood) => setMany({ targets, forGood }), bar, selected, toggleItems, reveal, menu: (e, t) => setMenu(menuAt(e, t)) }
+  const ctx: Ctx = { apps, busy, clean: (list) => { setSingle(list); setDialog('review') }, removeMany: (targets, forGood) => setMany({ targets, forGood }), bar, selected, toggleItems, reveal, menu: (e, t) => setMenu(menuAt(e, t)) }
   const report = (e: unknown) => setError(String(e))
   const emptyBin = async () => {
     if (drive && (await invoke<boolean>('empty_bin', { drive: drive.name }).catch(report))) rescan()
@@ -139,6 +140,7 @@ export function App() {
       const p = path?.toLowerCase()
       return !!p && bases.some((b) => p === b || p.startsWith(b + '\\'))
     }
+    git.setRepos((l) => l.filter((r) => !inside(r.path)))
     setFound((f) => ({ ...f, items: f.items.filter((i) => !inside(i.path)) }))
     setInfo(await invoke<Info>('info'))
     if (drive) setTrees((t) => ({ ...t, [drive.name]: Date.now() }))
@@ -149,6 +151,7 @@ export function App() {
     docker: f.docker && { ...f.docker, usedBytes: f.docker.usedBytes && Math.max(0, f.docker.usedBytes - gone.bytes) },
     items: f.items.filter((i) => i.id !== gone.id).map((i) => (i.safety === 'compact' ? { ...i, bytes: i.bytes + gone.bytes } : i)),
   }))
+  const git = useRepos(tab === 'git', info.roots, setError)
   const version = (drive && trees[drive.name]) || 0
 
   if (!drive) return <main className="empty">{error || 'Starting…'}</main>
@@ -195,11 +198,12 @@ export function App() {
         {tab === 'drive' && version > 0 && <DriveView key={drive.name} root={`${drive.name}\\`} version={version} partial={!!walking || stopped} used={drive.total - drive.free} items={items} {...ctx} />}
         {tab === 'files' && version > 0 && <FilesView key={drive.name} drive={drive.name} version={version} items={items} {...ctx} />}
         {tab === 'dev' && <DevView items={items.filter((i) => i.area !== 'docker')} scanning={scanning} roots={info.roots} {...ctx} />}
+        {tab === 'git' && <GitView {...git} version={version} roots={info.roots} items={found.items} {...ctx} />}
         {tab === 'docker' && <DockerView docker={found.docker} items={found.items.filter((i) => i.area === 'docker')} onRemoved={dockerRemoved} onCompacted={rescan} {...ctx} />}
         {tab === 'windows' && <WindowsView drive={drive.name} version={version} emptyBin={emptyBin} busy={busy} />}
       </main>
       <footer>
-        {tab === 'files' ? <div className="bar-slot" ref={setBar} /> : chosen.length ? (
+        {tab === 'files' || tab === 'git' ? <div className="bar-slot" ref={setBar} /> : chosen.length ? (
           <>
             <Gains items={chosen} suffix={`selected, ${chosen.length} item${chosen.length > 1 ? 's' : ''}`} />
             <span className="act">
@@ -234,7 +238,7 @@ export function App() {
           open: (path) => void invoke('open_folder', { path }).catch(report),
           copy: (path) => void navigator.clipboard.writeText(path).catch(report),
           toggle: (i) => toggleItems([i]),
-          clean: (i) => { setSingle(i); setDialog('review') },
+          clean: (i) => { setSingle([i]); setDialog('review') },
           remove: (target, forGood) => setRemoving({ target, forGood }),
         })} />
       )}
@@ -258,7 +262,7 @@ export function App() {
         }} />
       )}
       {dialog === 'review' && (
-        <Review items={single ? [single] : chosen} drive={drive.name} onClose={(cleaned) => {
+        <Review items={single ?? chosen} drive={drive.name} onClose={(cleaned) => {
           setDialog(null)
           setSingle(null)
           if (!cleaned) return

@@ -13,6 +13,8 @@ export type Ctx = {
   /** Confirms, then removes several at once. */
   removeMany: (t: Target[], forGood: boolean) => void
   busy: boolean
+  /** Opens the review for these items. */
+  clean: (items: Item[]) => void
   /** The left and right of the bottom bar, for a page with its own actions. */
   bar: HTMLElement | null
 }
@@ -26,7 +28,7 @@ export const Key = ({ kinds = Object.keys(LABEL) as Kind[] }: { kinds?: Kind[] }
 )
 
 /** The one row every list page uses: tick box, name, what it is, size, action. */
-export function ListRow({ name, tags, kind, facts, bytes, faint, check, action, onMenu }: {
+export function ListRow({ name, tags, kind, facts, bytes, faint, check, action, wide, onMenu }: {
   name: string
   tags?: ReactNode
   kind: Kind
@@ -37,11 +39,13 @@ export function ListRow({ name, tags, kind, facts, bytes, faint, check, action, 
   /** `locked` says it can’t be ticked. Leave out for rows that are never ticked. */
   check?: { on: boolean; locked?: boolean; set: (on: boolean, range: boolean) => void }
   action?: ReactNode
+  /** Leaves room for several buttons. */
+  wide?: boolean
   onMenu?: (e: MouseEvent) => void
 }) {
   const on = !!check?.on && !check.locked
   return (
-    <div className={on ? 'row pick on' : 'row pick'} onContextMenu={onMenu}>
+    <div className={`row pick${on ? ' on' : ''}${wide ? ' wide' : ''}`} onContextMenu={onMenu}>
       {check
         ? <label><input type="checkbox" aria-label={`Select ${name}`} disabled={check.locked} checked={on} onChange={(e) => check.set(e.target.checked, (e.nativeEvent as globalThis.MouseEvent).shiftKey)} /></label>
         : <span />}

@@ -43,6 +43,20 @@ export type Owned = {
 }
 export type Outcome = { id: string; status: 'cleaned' | 'partly' | 'skipped'; freed: number; reason: string | null }
 export type Drive = { name: string; total: number; free: number }
+export type Repo = {
+  path: string
+  name: string
+  state: 'synced' | 'extras' | 'moved' | 'onlyHere' | 'noRemote' | 'unreachable' | 'linked' | 'notGit'
+  reasons: string[]
+  branch: string | null
+  web: string | null
+  host: string | null
+  lastCommit: number | null
+  /** Branches with commits the remote doesn’t have. */
+  push: { branch: string; remote: string; to: string; commits: number; new: boolean }[]
+  /** Set if this is only the files directly in a folder: their size. */
+  loose: number | null
+}
 /** Files Windows keeps memory in. */
 export type Memory = {
   pageBytes: number
@@ -152,6 +166,11 @@ export function places(items: Item[]) {
         if (i) return i.safety
       }
       return 'other'
+    },
+    /** What inside a folder can be cleaned in bulk. */
+    inside(path: string) {
+      const base = path.toLowerCase().replace(/\\$/, '')
+      return list.flatMap(([p, found]) => (p === base || p.startsWith(base + '\\') ? found.filter((i) => easy(i) && canAdd(i)) : []))
     },
     /** Bytes inside a folder that can be cleaned in bulk. */
     within(path: string) {

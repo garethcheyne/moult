@@ -143,7 +143,7 @@ pub fn scan(roots: &[PathBuf], progress: &Progress, emit: &(dyn Fn(Event) + Sync
 }
 
 /// Drops duplicates and folders inside another chosen folder, so nothing counts twice.
-fn outermost(roots: &[PathBuf]) -> Vec<PathBuf> {
+pub(crate) fn outermost(roots: &[PathBuf]) -> Vec<PathBuf> {
     let key = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
     let mut seen = HashSet::new();
     roots

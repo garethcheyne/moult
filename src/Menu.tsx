@@ -1,9 +1,17 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { LABEL, canAdd, size, type Item, type Outcome, type Owned } from './model'
-import { Dialog } from './ui'
+import { Dialog, Dot } from './ui'
 
-export type Target = { path: string; name: string; bytes: number; folder: boolean; item?: Item }
+export type Target = {
+  path: string
+  name: string
+  bytes: number
+  folder: boolean
+  item?: Item
+  /** A repository, and what the user was told isn’t on its remote. */
+  repo?: string[]
+}
 export type MenuAt = { x: number; y: number; target: Target }
 
 /** Where to open the menu. The keyboard's menu key gives no position, so use the element. */
@@ -190,7 +198,7 @@ export function RemoveMany({ targets, forGood, onClose }: { targets: Target[]; f
     for (const target of targets) {
       if (stop.current) break
       try {
-        const o = await invoke<Outcome>('remove', { path: target.path, forGood })
+        const o = await invoke<Outcome>(target.repo ? 'remove_repo' : 'remove', { path: target.path, forGood, seen: target.repo })
         if (o.status === 'cleaned') setGone((g) => [...g, target])
         else setFailed((f) => [...f, { target, why: o.reason ?? 'It wasn’t removed' }])
       } catch (e) {
@@ -200,14 +208,15 @@ export function RemoveMany({ targets, forGood, onClose }: { targets: Target[]; f
     setStep('done')
   }
   const sum = (list: Target[]) => size(list.reduce((n, t) => n + t.bytes, 0))
-  const count = (n: number) => `${n} file${n === 1 ? '' : 's'}`
+  const [one, more] = targets.some((t) => t.repo) ? ['repository', 'repositories'] : ['file', 'files']
+  const count = (n: number) => `${n} ${n === 1 ? one : more}`
   const close = () => onClose(gone.map((t) => t.path))
   if (step !== 'ask') {
     const busy = step === 'busy'
     const done = gone.length + failed.length
     return (
       <Dialog title={busy ? 'Removing…' : `${forGood ? 'Deleted' : 'Recycled'} ${count(gone.length)}, ${sum(gone)}`} locked={busy} onClose={close}>
-        {busy && <progress max={targets.length} value={done} aria-label="Files finished" />}
+        {busy && <progress max={targets.length} value={done} aria-label="Finished" />}
         <p role="status">{done} of {targets.length} finished{!busy && done < targets.length && '. You stopped before the rest'}</p>
         {!busy && !forGood && gone.length > 0 && <p className="note">The space isn’t free until the Recycle Bin is emptied.</p>}
         {failed.length > 0 && (
@@ -224,7 +233,7 @@ export function RemoveMany({ targets, forGood, onClose }: { targets: Target[]; f
     <Dialog title={forGood ? `Delete ${count(targets.length)} for good?` : `Move ${count(targets.length)} to the Recycle Bin?`} onClose={() => onClose([])}>
       <p><b>{sum(targets)}</b> in total</p>
       <div className="list" tabIndex={0}>
-        {targets.map((t) => <div className="row two" key={t.path}><div><b>{t.name}</b><br /><code>{t.path}</code></div><span className="num">{size(t.bytes)}</span></div>)}
+        {targets.map((t) => <div className="row two" key={t.path}><div><b>{t.name}</b>{t.repo && t.repo.length > 0 && <span className="meta"><Dot kind="data" />Lost for good: {t.repo.join(', ')}</span>}<br /><code>{t.path}</code></div><span className="num">{size(t.bytes)}</span></div>)}
       </div>
       {forGood
         ? <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />I’ve checked this list, and I know these can’t be restored</label>

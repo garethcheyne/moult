@@ -9,6 +9,7 @@ pub mod docker;
 mod drives;
 pub mod memory;
 mod projects;
+pub mod repos;
 pub mod size;
 mod tree;
 

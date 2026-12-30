@@ -12,6 +12,7 @@ shows what is safe to delete and what it costs to get back.
   ticked and removed together. Folders show which app they belong to, with its uninstaller.
 - **Docker:** removes build cache, unused images and volumes, and compacts its disk. The
   owner's disk went from 159 to 68 GB in 71 seconds on 2026-12-30, with 38 containers.
+- **Git page:** compares repositories with their live remotes, pushes, and removes synced ones.
 - **Windows page:** shrinks the page file, turns hibernation off, empties the Recycle Bin.
   The first two need an administrator. The owner has used both on their PC.
 - Next: SSH.
@@ -32,6 +33,8 @@ shows what is safe to delete and what it costs to get back.
   `Sunburst.tsx` the map, `Menu.tsx` the right-click menu.
 - `design/mockup.html`: the original mockup, with an SSH flow not built yet.
   Online copy: https://claude.ai/artifact/VUcrtMhxGWSLhMMrHatzAX
+- `design/network-mockup.html`: how network devices could look. Not built; its numbers are made up.
+- `crates/moult-scan/src/repos.rs` compares repositories; `src-tauri/src/sync.rs` fetches and pushes.
 - `design/logo/`: the logo. The shell is hard to see at 16 px, so the taskbar needs a
   simpler version.
 
@@ -54,6 +57,10 @@ shows what is safe to delete and what it costs to get back.
   WSL stops, so other running Linux systems are named first. No administrator is needed.
 - Every list page uses `ListRow` in `ui.tsx`: tick box, label, size, action. Actions on what
   is ticked sit in the bottom bar.
+- A repository is "in sync" only if the remote, asked at that moment (`ls-remote`), has every
+  commit of every branch and tag, with no stash or uncommitted change. It is asked again just
+  before removal. Files only Git ignores, such as `.env`, are named and must be ticked by hand.
+- Pushes never force and never commit. Git's own error text is never shown: it can hold a password.
 - "Select all" skips files that may hold something precious (`careful` in `model.ts`).
 - Nothing inside `.git`, `.ssh` or Windows' saved sign-ins can be deleted.
 - Cleaning takes item IDs, never paths. Each item is labelled again just before removal.

@@ -14,13 +14,13 @@ use moult_clean::{
     Outcome, Status,
 };
 use moult_scan::{Area, Item, Progress};
-use tauri::{ipc::Channel, State};
+use tauri::{ipc::Channel, AppHandle, State};
 
-use crate::{handle, App};
+use crate::{handle, settings, App};
 
 /// Deletes the named items, reporting each one as it ends.
 #[tauri::command(async)]
-pub fn clean(state: State<App>, ids: HashSet<String>, channel: Channel<Outcome>) -> Result<(), String> {
+pub fn clean(app: AppHandle, state: State<App>, ids: HashSet<String>, channel: Channel<Outcome>) -> Result<(), String> {
     let progress = Arc::new(Progress::default());
     {
         let mut running = state.clean.lock().unwrap();
@@ -33,7 +33,7 @@ pub fn clean(state: State<App>, ids: HashSet<String>, channel: Channel<Outcome>)
         let found = state.found.lock().unwrap();
         ids.iter().filter_map(|id| found.get(id).cloned()).collect()
     };
-    moult_clean::clean(&items, &progress, &|o| {
+    moult_clean::clean(&items, &settings(&app).rules, &progress, &|o| {
         let _ = channel.send(o);
     });
     *state.clean.lock().unwrap() = None;

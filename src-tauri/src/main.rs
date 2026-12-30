@@ -6,7 +6,10 @@ mod cleaning;
 mod folders;
 mod git;
 mod network;
+mod portable;
+mod rules;
 mod sync;
+mod tidy;
 mod update;
 mod windows;
 
@@ -33,6 +36,13 @@ struct Settings {
     /// Set to stop looking for updates when Moult starts.
     #[serde(default)]
     skip_updates: bool,
+    /// Set to not connect to servers for the dashboard until asked.
+    #[serde(default)]
+    skip_servers: bool,
+    #[serde(default)]
+    rules: moult_scan::Rules,
+    #[serde(default)]
+    tidy: tidy::Tidy,
 }
 
 #[derive(Default)]
@@ -55,6 +65,8 @@ struct App {
     hold: AtomicBool,
     /// The newer version the last look found.
     update: Mutex<Option<tauri_plugin_updater::Update>>,
+    /// What the look at sign-in found, for its prompt.
+    old: Mutex<tidy::Old>,
 }
 
 #[derive(Serialize)]
@@ -71,6 +83,9 @@ enum Message {
 }
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
+    if let Some(dir) = portable::folder() {
+        return Ok(dir.join("settings.json"));
+    }
     Ok(app
         .path()
         .app_config_dir()
@@ -143,7 +158,7 @@ fn scan(app: AppHandle, state: State<App>, channel: Channel<Message>) -> Result<
         }))
     };
     with_updates(&progress, Duration::from_millis(150), files, || {
-        moult_scan::scan(&roots(&app), &progress, &|e| {
+        moult_scan::scan(&roots(&app), &settings(&app).rules, &progress, &|e| {
             if let Event::Item(i) = &e {
                 // A cancelled scan may still be ending while a new one runs.
                 if !progress.is_cancelled() {
@@ -188,15 +203,23 @@ fn with_updates<T>(progress: &Progress, every: Duration, send: impl Fn(u64) + Se
 
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == tidy::FLAG) {
+                let _ = tidy::open(app, None);
             }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(App::default())
+        .setup(|app| {
+            let args: Vec<String> = std::env::args().collect();
+            if args.iter().any(|a| a == tidy::FLAG) {
+                tidy::look(app.handle().clone(), !args.iter().any(|a| a == "--now"));
+            } else {
+                tidy::open(app.handle(), None)?;
+            }
+            Ok(())
+        })
         .on_window_event(|w, e| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
                 if w.state::<App>().hold.load(Ordering::Relaxed) {
@@ -243,6 +266,7 @@ fn main() {
             network::pick_key,
             network::add_device,
             network::remove_device,
+            network::check_device,
             network::open_device,
             network::scan_device,
             network::cancel_device,
@@ -251,10 +275,20 @@ fn main() {
             network::device_why_not,
             network::plan_device,
             network::clean_device,
+            rules::rules,
+            rules::set_rules,
+            rules::auto_servers,
+            rules::set_auto_servers,
+            portable::portable,
+            tidy::tidy,
+            tidy::set_tidy,
+            tidy::tidy_found,
+            tidy::tidy_answer,
             update::auto_update,
             update::set_auto_update,
             update::check_update,
-            update::install_update
+            update::install_update,
+            update::open_download
         ])
         .run(tauri::generate_context!())
         .expect("could not start Moult");

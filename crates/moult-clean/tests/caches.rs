@@ -10,7 +10,7 @@ use std::{
 };
 
 use moult_clean::{clean, Status};
-use moult_scan::{scan, Area, Clean, Event, Item, Progress};
+use moult_scan::{scan, Area, Clean, Event, Item, Progress, Rules};
 
 fn put(p: &Path) {
     fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -58,7 +58,7 @@ fn a_home_folder() {
 
     let find = || {
         let found = Mutex::new(Vec::new());
-        scan(&[], &Progress::default(), &|e| match e {
+        scan(&[], &Rules::default(), &Progress::default(), &|e| match e {
             Event::Item(i) if i.area == Area::Cache => found.lock().unwrap().push(i),
             _ => {}
         });
@@ -83,7 +83,9 @@ fn a_home_folder() {
 
     // Everything, including what Moult must refuse.
     let out = Mutex::new(Vec::new());
-    clean(&items, &Progress::default(), &|o| out.lock().unwrap().push(o));
+    clean(&items, &Rules::default(), &Progress::default(), &|o| {
+        out.lock().unwrap().push(o)
+    });
     for o in out.into_inner().unwrap() {
         let i = items.iter().find(|i| i.id == o.id).unwrap();
         let want = if i.clean == Clean::No {

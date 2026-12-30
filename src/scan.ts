@@ -116,7 +116,8 @@ export function useScan(driveName: string) {
     items: f.items.filter((i) => i.id !== gone.id).map((i) => (i.safety === 'compact' ? { ...i, bytes: i.bytes + gone.bytes } : i)),
   }))
   return {
-    info, found, owned, drive, scanning, walking, stopped, error, setError, rescan, forget, dockerRemoved,
+    info, found, owned, drive, scanning, walking, stopped, error, setError, rescan, forget,
+    setRoots: (roots: string[]) => setInfo((i) => ({ ...i, roots })), dockerRemoved,
     version: (name && trees[name]) || 0, busy: scanning || !!walking,
   }
 }

@@ -12,7 +12,7 @@ fn main() {
     println!("folders: {roots:?}");
     let (start, items) = (Instant::now(), Mutex::new(Vec::new()));
     let progress = Progress::default();
-    scan(&roots, &progress, &|e| match e {
+    scan(&roots, &Rules::default(), &progress, &|e| match e {
         Event::Item(i) => items.lock().unwrap().push(i),
         Event::Docker(d) => println!("[{:.1}s] {d:?}", start.elapsed().as_secs_f32()),
         Event::BadRoot(p) => println!("could not read {}", p.display()),

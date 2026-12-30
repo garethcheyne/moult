@@ -27,6 +27,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       semver: ${{ steps.plan.outputs.semver }}
       installer: ${{ steps.plan.outputs.installer }}
+      portable: ${{ steps.plan.outputs.portable }}
     steps:
       - name: Releases come from main
         if: inputs.publish && github.ref != 'refs/heads/main'
@@ -74,6 +75,16 @@ jobs:
           mkdir out
           mv target/release/bundle/nsis/*-setup.exe "out/$INSTALLER"
           mv target/release/bundle/nsis/*-setup.exe.sig "out/$INSTALLER.sig"
+      # The same program, with a file beside it that makes it keep its settings there.
+      - name: Make the portable copy
+        shell: pwsh
+        env:
+          PORTABLE: ${{ needs.plan.outputs.portable }}
+        run: |
+          $dir = New-Item -ItemType Directory "portable/Moult"
+          Copy-Item target/release/moult.exe "$dir/Moult.exe"
+          Copy-Item LICENSE.txt, THIRD-PARTY-LICENCES.txt, scripts/portable.txt $dir
+          Compress-Archive $dir "out/$env:PORTABLE.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer

@@ -11,6 +11,7 @@ use rayon::prelude::*;
 
 use crate::{
     millis,
+    rules::{Builtin, Rules},
     size::{self, Size},
     Area, Clean, Event, Item, Progress,
     Safety::{self, *},
@@ -183,6 +184,97 @@ fn known(home: &Path, local: &Path) -> Vec<Cache> {
         Some("uv cache clean"),
     );
 
+    // Only parts that are plain downloads. Left out: conda, whose packages are shared with live
+    // environments, and Conan and Ivy's local folders, which can hold your own builds.
+    let roaming = var("APPDATA").unwrap_or_else(|| home.join(r"AppData\Roaming"));
+    let poetry = var("POETRY_CACHE_DIR").unwrap_or_else(|| local.join(r"pypoetry\Cache"));
+    let again = "Downloads on next build";
+    // Its virtual environments are beside these, and are left alone.
+    add("Poetry downloads", poetry.join("artifacts"), Download, next, None);
+    add("Poetry index", poetry.join("cache"), Download, next, None);
+    add(
+        "Cypress",
+        var("CYPRESS_CACHE_FOLDER").unwrap_or_else(|| local.join(r"Cypress\Cache")),
+        Download,
+        "cypress install",
+        None,
+    );
+    add(
+        "Composer",
+        var("COMPOSER_CACHE_DIR").unwrap_or_else(|| local.join("Composer")),
+        Download,
+        next,
+        Some("composer clear-cache"),
+    );
+    add(
+        "Dart and Flutter packages",
+        var("PUB_CACHE")
+            .unwrap_or_else(|| local.join(r"Pub\Cache"))
+            .join("hosted"),
+        Download,
+        "Comes back with pub get",
+        None,
+    );
+    add(
+        "Hex packages",
+        var("HEX_HOME").unwrap_or_else(|| home.join(".hex")).join("packages"),
+        Download,
+        next,
+        None,
+    );
+    add(
+        "Coursier",
+        var("COURSIER_CACHE").unwrap_or_else(|| local.join(r"Coursier\Cache")),
+        Download,
+        again,
+        None,
+    );
+    add("Ivy", home.join(r".ivy2\cache"), Download, again, None);
+    add(
+        "Cabal packages",
+        var("CABAL_DIR")
+            .unwrap_or_else(|| roaming.join("cabal"))
+            .join("packages"),
+        Download,
+        again,
+        None,
+    );
+    add(
+        "vcpkg",
+        var("VCPKG_DEFAULT_BINARY_CACHE").unwrap_or_else(|| local.join(r"vcpkg\archives")),
+        Rebuild,
+        "Next build is slower",
+        None,
+    );
+    add(
+        "sccache",
+        var("SCCACHE_DIR").unwrap_or_else(|| local.join(r"Mozilla\sccache")),
+        Rebuild,
+        "Next build is slower",
+        None,
+    );
+    add(
+        "ccache",
+        var("CCACHE_DIR").unwrap_or_else(|| local.join("ccache")),
+        Rebuild,
+        "Next build is slower",
+        None,
+    );
+    add(
+        "Zig",
+        var("ZIG_GLOBAL_CACHE_DIR").unwrap_or_else(|| local.join("zig")),
+        Download,
+        again,
+        None,
+    );
+    add(
+        "Unity packages",
+        local.join(r"Unity\cache"),
+        Download,
+        "Downloads when Unity opens",
+        None,
+    );
+
     // Each tool in ~/.cache is listed by name, since what they keep there varies.
     for e in fs::read_dir(home.join(".cache")).into_iter().flatten().flatten() {
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
@@ -192,7 +284,7 @@ fn known(home: &Path, local: &Path) -> Vec<Cache> {
         let (safety, note) = match dir.as_str() {
             "puppeteer" => (Download, "Browsers download again when needed"),
             "huggingface" => (Download, "Models download again when needed"),
-            "prisma" | "node" | "typescript" => (Download, "Downloads again when needed"),
+            "prisma" | "node" | "typescript" | "pre-commit" => (Download, "Downloads again when needed"),
             _ => (Data, "Moult doesn't know this tool, so check it first"),
         };
         let name: &'static str = Box::leak(format!(".cache/{dir}").into_boxed_str());
@@ -249,9 +341,41 @@ fn all(home: &Path, local: &Path) -> Vec<Cache> {
     v
 }
 
+fn id(name: &str) -> String {
+    format!("cache/{name}")
+}
+
+pub fn builtin() -> impl Iterator<Item = Builtin> {
+    let found = var("USERPROFILE").zip(var("LOCALAPPDATA"));
+    let known = found.map_or_else(Vec::new, |(home, local)| known(&home, &local));
+    let temp = Builtin {
+        id: id(OLD_TEMP),
+        cache: true,
+        tool: "",
+        name: OLD_TEMP.into(),
+        place: env::temp_dir().to_string_lossy().trim_end_matches('\\').into(),
+        safety: Rebuild,
+    };
+    known
+        .into_iter()
+        .filter(|c| !c.name.contains(REMOVING))
+        .map(|c| Builtin {
+            id: id(c.name),
+            cache: true,
+            tool: "",
+            name: c.name.into(),
+            place: c.path.to_string_lossy().into(),
+            safety: c.safety,
+        })
+        .chain([temp])
+}
+
 /// The label an item would get if it were scanned now.
-pub fn label_now(item: &Item) -> Option<Safety> {
+pub fn label_now(item: &Item, rules: &Rules) -> Option<Safety> {
     let path = item.path.as_deref()?;
+    if rules.is_off(&id(&item.name)) {
+        return None;
+    }
     if item.name == OLD_TEMP {
         return (path == env::temp_dir()).then_some(Rebuild);
     }
@@ -265,12 +389,12 @@ pub fn label_now(item: &Item) -> Option<Safety> {
         .map(|c| c.safety)
 }
 
-pub fn scan(progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
+pub fn scan(rules: &Rules, progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
     let (Some(home), Some(local)) = (var("USERPROFILE"), var("LOCALAPPDATA")) else {
         return;
     };
     let send = |c: Cache, s: Size| {
-        if !progress.is_cancelled() && (s.bytes > 0 || s.unreadable > 0) {
+        if !progress.is_cancelled() && !rules.is_off(&id(c.name)) && (s.bytes > 0 || s.unreadable > 0) {
             emit(Event::Item(Item {
                 id: format!("{}|{}", c.path.display(), c.name),
                 area: Area::Cache,
@@ -292,7 +416,7 @@ pub fn scan(progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
         || {
             all(&home, &local)
                 .into_par_iter()
-                .filter(|c| c.path.is_dir())
+                .filter(|c| !rules.is_off(&id(c.name)) && c.path.is_dir())
                 .for_each(|c| {
                     let s = size::dir(&c.path, progress);
                     send(c, s);

@@ -24,7 +24,7 @@ use std::{
     sync::atomic::{AtomicU32, AtomicU64, Ordering},
 };
 
-use moult_scan::{quiet, size, still_valid, Area, Clean, Item, Progress, REMOVING};
+use moult_scan::{quiet, size, still_valid, Area, Clean, Item, Progress, Rules, REMOVING};
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -51,7 +51,7 @@ pub struct Outcome {
 
 /// Cleans the items, calling `emit` as each one ends. Cancelling lets items
 /// already started finish and skips the rest.
-pub fn clean(items: &[Item], progress: &Progress, emit: &(dyn Fn(Outcome) + Sync)) {
+pub fn clean(items: &[Item], rules: &Rules, progress: &Progress, emit: &(dyn Fn(Outcome) + Sync)) {
     let pool = rayon::ThreadPoolBuilder::new()
         .stack_size(16 * 1024 * 1024)
         .build()
@@ -64,7 +64,7 @@ pub fn clean(items: &[Item], progress: &Progress, emit: &(dyn Fn(Outcome) + Sync
         emit(if progress.is_cancelled() {
             skipped(i, "You stopped before this one")
         } else {
-            one(i)
+            one(i, rules)
         })
     };
     pool.install(|| {
@@ -99,7 +99,7 @@ fn skipped(i: &Item, why: &str) -> Outcome {
     outcome(i, Status::Skipped, 0, Some(why.into()))
 }
 
-fn one(i: &Item) -> Outcome {
+fn one(i: &Item, rules: &Rules) -> Outcome {
     if i.area == Area::Docker && i.clean == Clean::CommandOnly {
         return docker::remove(i);
     }
@@ -109,8 +109,14 @@ fn one(i: &Item) -> Outcome {
     if !path.exists() {
         return outcome(i, Status::Cleaned, 0, None);
     }
-    if !still_valid(i) {
+    if !still_valid(i, rules) {
         return skipped(i, "It changed since the scan");
+    }
+    // The user can add folders of their own, so these get the guard too.
+    if i.area == Area::Build {
+        if let Err(why) = guard::check(path) {
+            return skipped(i, &why);
+        }
     }
     match i.clean {
         Clean::No => unreachable!("handled above"),
@@ -303,7 +309,7 @@ mod tests {
     }
     fn found(root: &Path) -> Vec<Item> {
         let out = Mutex::new(Vec::new());
-        scan_projects(&[root.to_path_buf()], &Progress::default(), &|e| {
+        scan_projects(&[root.to_path_buf()], &Rules::default(), &Progress::default(), &|e| {
             if let Event::Item(i) = e {
                 out.lock().unwrap().push(i)
             }
@@ -314,7 +320,9 @@ mod tests {
     }
     fn run(items: &[Item]) -> Vec<Outcome> {
         let out = Mutex::new(Vec::new());
-        clean(items, &Progress::default(), &|o| out.lock().unwrap().push(o));
+        clean(items, &Rules::default(), &Progress::default(), &|o| {
+            out.lock().unwrap().push(o)
+        });
         out.into_inner().unwrap()
     }
     fn junction(link: &Path, target: &Path) {
@@ -402,6 +410,29 @@ mod tests {
     }
 
     #[test]
+    fn a_protected_folder_is_refused_even_if_the_user_added_it() {
+        use moult_scan::rules::Folder;
+        let t = tempfile::tempdir().unwrap();
+        put(t.path(), "web/package.json");
+        let object = put(t.path(), "web/.git/objects/a");
+        let path = object.parent().unwrap().to_path_buf();
+        put(t.path(), "web/.next/a");
+        let rules = Rules {
+            folders: vec![Folder {
+                path: path.clone(),
+                safety: Safety::Rebuild,
+            }],
+            ..Rules::default()
+        };
+        let mut item = found(t.path()).remove(0);
+        item.path = Some(path);
+        let out = Mutex::new(Vec::new());
+        clean(&[item], &rules, &Progress::default(), &|o| out.lock().unwrap().push(o));
+        assert_eq!(out.into_inner().unwrap()[0].status, Status::Skipped);
+        assert!(object.exists());
+    }
+
+    #[test]
     fn an_interrupted_clean_is_found_and_finished() {
         let t = tempfile::tempdir().unwrap();
         put(t.path(), "package.json");
@@ -435,7 +466,9 @@ mod tests {
         let a = put(t.path(), ".next/a");
         let p = Progress::default();
         p.cancel();
-        clean(&found(t.path()), &p, &|o| assert_eq!(o.status, Status::Skipped));
+        clean(&found(t.path()), &Rules::default(), &p, &|o| {
+            assert_eq!(o.status, Status::Skipped)
+        });
         assert!(a.exists());
     }
 }

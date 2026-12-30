@@ -6,7 +6,16 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+### New
+- A dashboard with everything at a glance: what can go, this PC's disks, network mounts and your servers.
+- Old projects: finds build folders in projects you haven't touched for 1, 3, 6 or 12 months. It can check when you sign in to Windows and ask you about them. It never deletes by itself.
+- Settings: turn any built-in rule off, and add your own folders or folder names to treat as build output.
+- Build folders and caches for many more languages and tools, including C and C++, PHP, Go, Swift, Flutter, Scala, Elixir, Haskell, Zig, Unity, Unreal and Godot.
+- A portable copy: unpack the zip and run it, with nothing to install.
+
 ### Improved
+- The menu is grouped by what you want to do, and physical disks are apart from network mounts.
+- You can clean caches while the rest of the disk is still being read.
 - Help is shorter: the long list of open source parts is gone. Their licences are in a file installed beside Moult.
 
 ## [2026.12.30.1]

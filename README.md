@@ -11,12 +11,18 @@ Moult is free. If it saves you time or space, you can buy me a coffee:
 
 ## What it does
 
+- **Dashboard:** what can go, this PC's disks, network mounts and your servers, on one page.
 - **Folders:** a tree and a zoomable map of the whole drive, filling in as it is read. Works for
   USB drives too, and for mapped network drives, which are view only.
 - **Biggest files:** the 200 largest files on the drive. Tick as many as you like and remove
   them together. Mailboxes, databases and app files are labelled "Check first".
 - **Dev caches:** `node_modules`, `.next`, `target`, `bin`/`obj`, npm, Cargo, Gradle,
-  NuGet, Playwright and more, with search and a filter for projects unused for 3 months.
+  NuGet, Playwright and more. It knows about 25 languages and tools, from C++ and PHP to Unity.
+- **Old projects:** build folders in projects you haven't touched for 1, 3, 6 or 12 months. If you
+  turn it on, Moult checks when you sign in to Windows and asks you about them, at most once a week.
+  It never deletes by itself.
+- **Settings:** turn off any built-in rule, or add your own folders and folder names to treat as
+  build output.
 - **Git:** compares every repository in your project folders with its live remote. Shows
   which are safe to remove, which hold work that exists only on this PC, and which project
   folders aren't in Git. Push, remove build files or remove repositories, one or all at once.
@@ -75,6 +81,11 @@ Download the newest `Moult_…_x64-setup.exe` from
 [Releases](https://github.com/garethcheyne/moult/releases/latest) and run it. It installs for your
 account only, so it needs no administrator. Windows may warn about an unknown publisher, because the
 installer has no Windows code signing certificate yet.
+
+**Portable copy:** to run Moult without installing it, download `Moult_…_x64-portable.zip`, unpack it and
+run `Moult.exe`. It keeps its settings in `Moult data` beside it. It can't check old projects at
+sign-in, and you update it by unpacking the newer zip over it. Keys for servers only work in the
+Windows account that made them. It needs Microsoft Edge WebView2, which Windows 11 has.
 
 Moult looks for a newer version when it starts, and installs it only when you say so. You can turn
 that off under Help > About. Each update is signed, and Moult refuses one that isn't.

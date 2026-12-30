@@ -153,6 +153,15 @@ pub struct Opened {
     docker: Vec<Item>,
 }
 
+/// Only the disks, without asking Docker, which can be slow.
+#[tauri::command]
+pub async fn check_device(app: AppHandle, id: String) -> Result<Look, String> {
+    let link = Link::open(&find(&app, &id)?).await?;
+    let look = moult_remote::look(&link).await;
+    link.close().await;
+    look
+}
+
 /// Signs in and reports the disks.
 #[tauri::command]
 pub async fn open_device(app: AppHandle, id: String) -> Result<Opened, String> {

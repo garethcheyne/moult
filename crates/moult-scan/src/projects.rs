@@ -11,11 +11,15 @@ use std::{
 
 use rayon::prelude::*;
 
-use crate::{millis, quiet, size, Area, Clean, Event, Item, Progress, Safety, REMOVING};
+use crate::{
+    millis, quiet,
+    rules::{Builtin, Rules},
+    size, Area, Clean, Event, Item, Progress, Safety, REMOVING,
+};
 
 struct Rule {
     dir: &'static str,
-    /// One of these must sit beside the folder. `*.ext` matches any such file.
+    /// One of these must sit beside the folder. `*.ext` matches any such file, `name/` a folder.
     beside: &'static [&'static str],
     /// The name is common, so Git must confirm that it is ignored.
     ambiguous: bool,
@@ -49,58 +53,198 @@ const GRADLE: &[&str] = &[
     "settings.gradle",
     "settings.gradle.kts",
 ];
+const CMAKE: &[&str] = &["CMakeLists.txt"];
+const VISUAL: &[&str] = &["*.vcxproj", "*.sln", "*.slnx"];
+const SBT: &[&str] = &["build.sbt"];
+const FLUTTER: &[&str] = &["pubspec.yaml"];
 
-const RULES: &[Rule] = &[
-    rule("node_modules", JS, false, Download, "Reinstall packages"),
-    rule(".next", JS, false, Rebuild, "Comes back with next build"),
-    rule(".nuxt", JS, false, Rebuild, "Comes back with nuxt build"),
-    rule(".svelte-kit", JS, false, Rebuild, "Comes back with vite build"),
-    rule(".turbo", JS, false, Rebuild, "Next turbo run"),
-    rule(".parcel-cache", JS, false, Rebuild, "Next Parcel run"),
-    rule(
-        ".angular",
-        &["angular.json"],
-        false,
-        Rebuild,
-        "Comes back with ng build",
-    ),
-    rule("target", &["Cargo.toml"], false, Rebuild, "Comes back with cargo build"),
-    rule("target", &["pom.xml"], true, Rebuild, "Comes back with mvn package"),
-    rule(".venv", PY, false, Download, "Reinstall Python packages"),
-    rule("venv", PY, false, Download, "Reinstall Python packages"),
-    rule(".mypy_cache", &[], false, Rebuild, "Next mypy run"),
-    rule(".pytest_cache", &[], false, Rebuild, "Next pytest run"),
-    rule(".ruff_cache", &[], false, Rebuild, "Next ruff run"),
-    rule(".gradle", GRADLE, false, Rebuild, "Next Gradle build"),
-    rule("build", GRADLE, true, Rebuild, "Next Gradle build"),
-    rule("bin", NET, true, Rebuild, "Comes back with dotnet build"),
-    rule("obj", NET, true, Rebuild, "Comes back with dotnet build"),
-    rule("build", JS, true, Rebuild, "Run the build script"),
-    rule("dist", JS, true, Rebuild, "Run the build script"),
-    rule("out", JS, true, Rebuild, "Run the build script"),
-    rule(".output", JS, true, Rebuild, "Run the build script"),
-    rule("coverage", JS, true, Rebuild, "Next test run"),
-    rule(
-        ".terraform",
-        &["*.tf"],
-        false,
-        Download,
-        "Comes back with terraform init",
-    ),
+/// Every rule, by language or tool. Within one, the first that matches wins. Left out on purpose,
+/// because they can hold more than build output: `.vagrant`, `.wrangler`, `.vercel`, `.yarn`,
+/// Unreal's `Saved` and `.ipynb_checkpoints`.
+#[rustfmt::skip]
+const RULES: &[(&str, &[Rule])] = &[
+    ("JavaScript", &[
+        rule("node_modules", JS, false, Download, "Reinstall packages"),
+        rule("bower_components", &["bower.json"], true, Download, "Reinstall packages"),
+        rule(".next", JS, false, Rebuild, "Comes back with next build"),
+        rule(".nuxt", JS, false, Rebuild, "Comes back with nuxt build"),
+        rule(".svelte-kit", JS, false, Rebuild, "Comes back with vite build"),
+        rule(".astro", JS, true, Rebuild, "Comes back with astro build"),
+        rule(".docusaurus", JS, false, Rebuild, "Comes back with docusaurus build"),
+        rule(".turbo", JS, false, Rebuild, "Next turbo run"),
+        rule(".nx", &["nx.json"], true, Rebuild, "Next nx run"),
+        rule(".parcel-cache", JS, false, Rebuild, "Next Parcel run"),
+        rule(".angular", &["angular.json"], false, Rebuild, "Comes back with ng build"),
+        rule("build", JS, true, Rebuild, "Run the build script"),
+        rule("dist", JS, true, Rebuild, "Run the build script"),
+        rule("out", JS, true, Rebuild, "Run the build script"),
+        rule(".output", JS, true, Rebuild, "Run the build script"),
+        rule(".cache", JS, true, Rebuild, "Next build is slower"),
+        rule("storybook-static", JS, true, Rebuild, "Comes back with storybook build"),
+        rule("coverage", JS, true, Rebuild, "Next test run"),
+    ]),
+    ("Rust", &[rule("target", &["Cargo.toml"], false, Rebuild, "Comes back with cargo build")]),
+    ("Java and Kotlin", &[
+        rule("target", &["pom.xml"], true, Rebuild, "Comes back with mvn package"),
+        rule(".gradle", GRADLE, false, Rebuild, "Next Gradle build"),
+        rule(".kotlin", GRADLE, true, Rebuild, "Next Gradle build"),
+        rule(".cxx", GRADLE, true, Rebuild, "Next Android build"),
+        rule("build", GRADLE, true, Rebuild, "Next Gradle build"),
+    ]),
+    ("Python", &[
+        rule(".venv", PY, false, Download, "Reinstall Python packages"),
+        rule("venv", PY, false, Download, "Reinstall Python packages"),
+        rule(".tox", &["tox.ini", "pyproject.toml", "setup.cfg"], false, Download, "Next tox run"),
+        rule(".nox", &["noxfile.py"], false, Download, "Next nox run"),
+        rule(".eggs", PY, true, Download, "Downloads on next build"),
+        rule(".mypy_cache", &[], false, Rebuild, "Next mypy run"),
+        rule(".pytest_cache", &[], false, Rebuild, "Next pytest run"),
+        rule(".ruff_cache", &[], false, Rebuild, "Next ruff run"),
+        rule("htmlcov", PY, true, Rebuild, "Next coverage run"),
+        rule("build", PY, true, Rebuild, "Comes back with python -m build"),
+        rule("dist", PY, true, Rebuild, "Comes back with python -m build"),
+    ]),
+    (".NET", &[
+        rule("bin", NET, true, Rebuild, "Comes back with dotnet build"),
+        rule("obj", NET, true, Rebuild, "Comes back with dotnet build"),
+        rule("TestResults", &["*.csproj", "*.sln", "*.slnx"], true, Rebuild, "Next test run"),
+    ]),
+    ("C and C++", &[
+        rule("cmake-build-debug", CMAKE, true, Rebuild, "Next CMake build"),
+        rule("cmake-build-release", CMAKE, true, Rebuild, "Next CMake build"),
+        rule("build", CMAKE, true, Rebuild, "Next CMake build"),
+        rule("out", CMAKE, true, Rebuild, "Next CMake build"),
+        rule("vcpkg_installed", &["vcpkg.json"], true, Download, "Comes back with vcpkg install"),
+        rule("x64", VISUAL, true, Rebuild, "Next Visual Studio build"),
+        rule("arm64", VISUAL, true, Rebuild, "Next Visual Studio build"),
+        rule("Debug", VISUAL, true, Rebuild, "Next Visual Studio build"),
+        rule("Release", VISUAL, true, Rebuild, "Next Visual Studio build"),
+        rule("builddir", &["meson.build"], true, Rebuild, "Next Meson build"),
+    ]),
+    ("Go", &[rule("vendor", &["go.mod"], true, Download, "Comes back with go mod vendor")]),
+    ("PHP", &[rule("vendor", &["composer.json"], true, Download, "Comes back with composer install")]),
+    ("Dart and Flutter", &[
+        rule(".dart_tool", FLUTTER, false, Download, "Comes back with pub get"),
+        rule("build", FLUTTER, true, Rebuild, "Comes back with flutter build"),
+    ]),
+    ("Swift and iOS", &[
+        rule(".build", &["Package.swift"], true, Download, "Comes back with swift build"),
+        rule("Pods", &["Podfile"], true, Download, "Comes back with pod install"),
+    ]),
+    ("Scala", &[
+        rule("target", &["build.sbt", "build.properties"], true, Rebuild, "Next sbt build"),
+        rule(".bloop", SBT, true, Rebuild, "Next build"),
+        rule(".metals", SBT, true, Rebuild, "The editor makes it again"),
+    ]),
+    ("Clojure", &[
+        rule("target", &["project.clj", "deps.edn"], true, Rebuild, "Next build"),
+        rule(".cpcache", &["deps.edn"], true, Rebuild, "Next clj run"),
+    ]),
+    ("Elixir and Erlang", &[
+        rule("_build", &["mix.exs", "rebar.config"], true, Rebuild, "Next build"),
+        rule("deps", &["mix.exs"], true, Download, "Comes back with mix deps.get"),
+    ]),
+    ("Haskell", &[
+        rule(".stack-work", &["stack.yaml", "*.cabal", "package.yaml"], true, Rebuild, "Comes back with stack build"),
+        rule("dist-newstyle", &["cabal.project", "*.cabal"], true, Rebuild, "Comes back with cabal build"),
+    ]),
+    ("OCaml", &[rule("_build", &["dune-project"], true, Rebuild, "Comes back with dune build")]),
+    ("Elm", &[rule("elm-stuff", &["elm.json"], true, Download, "Comes back with elm make")]),
+    ("PureScript", &[
+        rule(".spago", &["spago.yaml", "spago.dhall"], true, Download, "Comes back with spago install"),
+        rule("output", &["spago.yaml", "spago.dhall"], true, Rebuild, "Comes back with spago build"),
+    ]),
+    ("Zig", &[
+        rule(".zig-cache", &["build.zig"], true, Rebuild, "Comes back with zig build"),
+        rule("zig-cache", &["build.zig"], true, Rebuild, "Comes back with zig build"),
+        rule("zig-out", &["build.zig"], true, Rebuild, "Comes back with zig build"),
+    ]),
+    ("D", &[rule(".dub", &["dub.json", "dub.sdl"], true, Rebuild, "Comes back with dub build")]),
+    ("Crystal", &[rule("lib", &["shard.yml"], true, Download, "Comes back with shards install")]),
+    ("Unity", &[
+        rule("Library", &["ProjectSettings/"], true, Rebuild, "Unity imports everything again, which can take a while"),
+        rule("Temp", &["ProjectSettings/"], true, Rebuild, "Next time Unity opens"),
+        rule("obj", &["ProjectSettings/"], true, Rebuild, "Next Unity build"),
+    ]),
+    ("Unreal", &[
+        rule("Intermediate", &["*.uproject"], true, Rebuild, "Next Unreal build"),
+        rule("Binaries", &["*.uproject"], true, Rebuild, "Next Unreal build"),
+        rule("DerivedDataCache", &["*.uproject"], true, Rebuild, "Unreal makes it again, which can take a while"),
+    ]),
+    ("Godot", &[rule(".godot", &["project.godot"], true, Rebuild, "Godot imports everything again")]),
+    ("Websites and docs", &[
+        rule("_site", &["_config.yml", "_config.yaml"], true, Rebuild, "Comes back with jekyll build"),
+        rule(".jekyll-cache", &["_config.yml", "_config.yaml"], true, Rebuild, "Next Jekyll build"),
+        rule("public", &["hugo.toml", "hugo.yaml"], true, Rebuild, "Comes back with hugo"),
+        rule("_build", &["conf.py"], true, Rebuild, "Comes back with sphinx-build"),
+        rule("site", &["mkdocs.yml"], true, Rebuild, "Comes back with mkdocs build"),
+        rule("book", &["book.toml"], true, Rebuild, "Comes back with mdbook build"),
+        rule(".sass-cache", &[], true, Rebuild, "Next Sass run"),
+    ]),
+    ("Cloud", &[
+        rule(".terraform", &["*.tf"], false, Download, "Comes back with terraform init"),
+        rule(".terragrunt-cache", &["terragrunt.hcl"], true, Download, "Next terragrunt run"),
+        rule("cdk.out", &["cdk.json"], true, Rebuild, "Comes back with cdk synth"),
+        rule(".serverless", &["serverless.yml", "serverless.ts"], true, Rebuild, "Next serverless package"),
+        rule(".aws-sam", &["template.yaml", "template.yml", "samconfig.toml"], true, Rebuild, "Comes back with sam build"),
+    ]),
 ];
 
-static LEFTOVER: Rule = rule("", &[], false, Rebuild, "Left over from a clean that was interrupted");
+fn every() -> impl Iterator<Item = &'static Rule> {
+    RULES.iter().flat_map(|(_, rules)| rules.iter())
+}
+
+/// What a rule says about a folder it matched.
+#[derive(Clone, Copy)]
+struct Hit {
+    ambiguous: bool,
+    safety: Safety,
+    how: &'static str,
+}
+const LEFTOVER: Hit = Hit {
+    ambiguous: false,
+    safety: Rebuild,
+    how: "Left over from a clean that was interrupted",
+};
+
+enum Seen {
+    Ordinary,
+    /// Its rule is turned off, so it is left out with everything in it.
+    Off,
+    Known(Hit),
+    /// A known name, but no project beside it.
+    Orphan,
+}
+
+impl Rule {
+    fn id(&self) -> String {
+        format!("build/{}/{}", self.dir, self.beside.first().unwrap_or(&""))
+    }
+}
+pub fn builtin() -> impl Iterator<Item = Builtin> {
+    let all = RULES
+        .iter()
+        .flat_map(|(tool, rules)| rules.iter().map(move |r| (tool, r)));
+    all.map(|(tool, r)| Builtin {
+        id: r.id(),
+        cache: false,
+        tool,
+        name: r.dir.into(),
+        place: r.beside.join(", "),
+        safety: r.safety,
+    })
+}
 
 /// Names that are worth showing even with no project file beside them,
 /// marked as something to check.
 const ORPHANS: &[&str] = &["node_modules", ".venv", "venv"];
 
 /// Folders that never hold projects.
-const SKIP: &[&str] = &[".git", ".hg", ".svn", "$recycle.bin", "system volume information"];
+pub(crate) const SKIP: &[&str] = &[".git", ".hg", ".svn", "$recycle.bin", "system volume information"];
 
 struct Found {
     path: PathBuf,
-    rule: Option<&'static Rule>,
+    rule: Option<Hit>,
     in_git: bool,
 }
 
@@ -133,12 +277,32 @@ pub fn suggested_roots() -> Vec<PathBuf> {
     out
 }
 
-pub fn scan(roots: &[PathBuf], progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
+pub fn scan(roots: &[PathBuf], rules: &Rules, progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
+    // Folders the user added count once, on their own, wherever they are.
+    let added: Vec<PathBuf> = rules.folders.iter().map(|f| f.path.clone()).collect();
+    outermost(&added).into_par_iter().for_each(|path| {
+        let (Some(hit), Some(project)) = (added_hit(&path, rules), path.parent()) else {
+            return;
+        };
+        // A link in its place leads somewhere the user didn't choose.
+        if !fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir()) {
+            return;
+        }
+        let found = Found {
+            rule: Some(hit),
+            in_git: in_repo(project),
+            path: path.clone(),
+        };
+        if let Some(mut item) = measure(found, project, project, 0, progress) {
+            item.name = std::mem::replace(&mut item.group, "Folders you added".into());
+            emit(Event::Item(item));
+        }
+    });
     outermost(roots).par_iter().for_each(|root| {
         if fs::read_dir(root).is_err() {
             return emit(Event::BadRoot(root.clone()));
         }
-        walk(root, root, in_repo(root), progress, emit);
+        walk(root, root, in_repo(root), rules, progress, emit);
     });
 }
 
@@ -158,7 +322,15 @@ fn in_repo(p: &Path) -> bool {
     p.ancestors().any(|a| a.join(".git").exists())
 }
 
-fn walk(dir: &Path, root: &Path, in_git: bool, progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
+fn added_hit(path: &Path, rules: &Rules) -> Option<Hit> {
+    rules.folder(path).map(|f| Hit {
+        ambiguous: false,
+        safety: f.safety,
+        how: "You added this folder in Settings",
+    })
+}
+
+fn walk(dir: &Path, root: &Path, in_git: bool, rules: &Rules, progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
     if progress.is_cancelled() {
         return;
     }
@@ -173,6 +345,7 @@ fn walk(dir: &Path, root: &Path, in_git: bool, progress: &Progress, emit: &(dyn 
         in_git |= name == ".git";
         if t.is_dir() {
             if !SKIP.contains(&name.as_str()) {
+                files.push(format!("{name}/"));
                 dirs.push((e.path(), name));
             }
         } else if t.is_file() {
@@ -180,35 +353,66 @@ fn walk(dir: &Path, root: &Path, in_git: bool, progress: &Progress, emit: &(dyn 
             files.push(name);
         }
     }
-    dirs.into_par_iter()
-        .for_each(|(path, name)| match classify(&name, &files) {
-            Some(rule) => {
-                if let Some(item) = measure(Found { path, rule, in_git }, dir, root, newest, progress) {
-                    emit(Event::Item(item));
-                }
-            }
-            None => walk(&path, root, in_git, progress, emit),
-        });
+    dirs.into_par_iter().for_each(|(path, name)| {
+        if rules.folder(&path).is_some() {
+            return;
+        }
+        let rule = match classify(&name, &files, rules) {
+            Seen::Ordinary => return walk(&path, root, in_git, rules, progress, emit),
+            Seen::Off => return,
+            Seen::Known(hit) => Some(hit),
+            Seen::Orphan => None,
+        };
+        if let Some(item) = measure(Found { path, rule, in_git }, dir, root, newest, progress) {
+            emit(Event::Item(item));
+        }
+    });
 }
 
-/// `None`: an ordinary folder. `Some(None)`: known name, but no project beside it.
-fn classify(name: &str, files: &[String]) -> Option<Option<&'static Rule>> {
+fn classify(name: &str, files: &[String], rules: &Rules) -> Seen {
     if name.starts_with(REMOVING) {
-        return Some(Some(&LEFTOVER));
+        return Seen::Known(LEFTOVER);
     }
     let beside = |pat: &str| match pat.strip_prefix('*') {
-        Some(ext) => files.iter().any(|f| f.ends_with(ext)),
+        Some(ext) => files.iter().any(|f| f.ends_with(&ext.to_lowercase())),
         None => files.iter().any(|f| f.eq_ignore_ascii_case(pat)),
     };
-    RULES
+    let own = every()
+        .find(|r| r.dir.eq_ignore_ascii_case(name) && (r.beside.is_empty() || r.beside.iter().any(|b| beside(b))));
+    if let Some(r) = own {
+        return if rules.is_off(&r.id()) {
+            Seen::Off
+        } else {
+            Seen::Known(Hit {
+                ambiguous: r.ambiguous,
+                safety: r.safety,
+                how: r.how,
+            })
+        };
+    }
+    // A name the user added gets the same care as `build`: Git must ignore it.
+    let added = rules
+        .names
         .iter()
-        .find(|r| r.dir == name && (r.beside.is_empty() || r.beside.iter().any(|b| beside(b))))
-        .map(Some)
-        .or_else(|| ORPHANS.contains(&name).then_some(None))
+        .find(|n| n.dir.to_lowercase() == name && n.beside.as_deref().is_none_or(beside));
+    if let Some(n) = added {
+        return Seen::Known(Hit {
+            ambiguous: true,
+            safety: n.safety,
+            how: "You added this name in Settings",
+        });
+    }
+    if !ORPHANS.contains(&name) {
+        Seen::Ordinary
+    } else if every().any(|r| r.dir == name && rules.is_off(&r.id())) {
+        Seen::Off
+    } else {
+        Seen::Orphan
+    }
 }
 
 /// The label a folder would get if it were scanned now.
-pub fn label_now(path: &Path) -> Option<Safety> {
+pub fn label_now(path: &Path, rules: &Rules) -> Option<Safety> {
     let project = path.parent()?;
     let name = path.file_name()?.to_str()?;
     // A link in its place would lead somewhere that was never scanned.
@@ -218,10 +422,23 @@ pub fn label_now(path: &Path) -> Option<Safety> {
     let files: Vec<String> = fs::read_dir(project)
         .ok()?
         .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .filter_map(|e| Some(e.file_name().to_str()?.to_lowercase()))
+        .filter_map(|e| {
+            let (kind, name) = (e.file_type().ok()?, e.file_name().to_str()?.to_lowercase());
+            match (kind.is_dir(), kind.is_file()) {
+                (true, _) => Some(format!("{name}/")),
+                (_, true) => Some(name),
+                _ => None,
+            }
+        })
         .collect();
-    let rule = classify(&name.to_lowercase(), &files)?;
+    let rule = match added_hit(path, rules) {
+        Some(hit) => Some(hit),
+        None => match classify(&name.to_lowercase(), &files, rules) {
+            Seen::Known(hit) => Some(hit),
+            Seen::Orphan => None,
+            Seen::Ordinary | Seen::Off => return None,
+        },
+    };
     let git = if in_repo(project) {
         ask_git(project, name)
     } else {
@@ -275,7 +492,7 @@ fn measure(f: Found, project: &Path, root: &Path, project_newest: u64, progress:
     })
 }
 
-fn label(rule: Option<&'static Rule>, git: Git) -> (Safety, &'static str) {
+fn label(rule: Option<Hit>, git: Git) -> (Safety, &'static str) {
     match (rule, git) {
         (_, Git::HasTracked) => (Data, "Holds files that are committed to Git"),
         (None, _) => (Data, "No project file beside it, so it may not come back"),
@@ -323,6 +540,7 @@ fn ask_git(project: &Path, name: &str) -> Git {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::{Folder, Name};
     use std::sync::Mutex;
 
     fn put(root: &Path, file: &str) {
@@ -331,8 +549,11 @@ mod tests {
         fs::write(p, "12345").unwrap();
     }
     fn found(root: &Path) -> Vec<Item> {
+        found_by(root, &Rules::default())
+    }
+    fn found_by(root: &Path, rules: &Rules) -> Vec<Item> {
         let out = Mutex::new(Vec::new());
-        scan(&[root.to_path_buf()], &Progress::default(), &|e| {
+        scan(&[root.to_path_buf()], rules, &Progress::default(), &|e| {
             if let Event::Item(i) = e {
                 out.lock().unwrap().push(i)
             }
@@ -396,6 +617,120 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         put(t.path(), "old/node_modules/x/a");
         assert_eq!(found(t.path())[0].safety, Data);
+    }
+
+    #[test]
+    fn other_languages_are_known_and_common_names_need_git() {
+        let t = tempfile::tempdir().unwrap();
+        for f in [
+            "c/CMakeLists.txt",
+            "c/build/a",
+            "php/composer.json",
+            "php/vendor/x/a",
+            "game/ProjectSettings/a.asset",
+            "game/Library/a",
+            "ue/My.uproject",
+            "ue/Intermediate/a",
+            "dart/pubspec.yaml",
+            "dart/.dart_tool/a",
+            // The same names with nothing that makes them build output.
+            "books/Library/a",
+            "shop/vendor/a",
+            "photos/Release/a",
+        ] {
+            put(t.path(), f);
+        }
+        let all = |safety| -> Vec<String> {
+            found(t.path())
+                .into_iter()
+                .filter(|i| i.safety == safety)
+                .map(|i| i.name)
+                .collect()
+        };
+        assert_eq!(all(Data), ["c", "game", "php", "ue"]);
+        assert_eq!(all(Download), ["dart"]);
+        run_git(t.path(), &["init", "-q"]);
+        fs::write(
+            t.path().join(".gitignore"),
+            "build/\nvendor/\n/game/[Ll]ibrary/\nIntermediate/\n",
+        )
+        .unwrap();
+        assert_eq!(all(Rebuild), ["c", "game", "ue"]);
+        assert_eq!(all(Download), ["dart", "php"]);
+        assert_eq!(
+            label_now(&t.path().join("game").join("Library"), &Rules::default()),
+            Some(Rebuild)
+        );
+        assert_eq!(found(t.path()).len(), 5);
+    }
+
+    #[test]
+    fn names_the_user_adds_still_need_git() {
+        let t = tempfile::tempdir().unwrap();
+        let name = |beside: Option<&str>| Rules {
+            names: vec![Name {
+                dir: "Site-Out".into(),
+                beside: beside.map(Into::into),
+                safety: Rebuild,
+            }],
+            ..Rules::default()
+        };
+        put(t.path(), "site-out/a");
+        put(t.path(), "Makefile");
+        assert!(found(t.path()).is_empty());
+        assert_eq!(found_by(t.path(), &name(None))[0].safety, Data, "no repository");
+        run_git(t.path(), &["init", "-q"]);
+        fs::write(t.path().join(".gitignore"), "site-out/\n").unwrap();
+        let v = found_by(t.path(), &name(Some("makefile")));
+        assert_eq!((v[0].safety, v[0].clean), (Rebuild, Clean::Folder));
+        assert_eq!(label_now(&t.path().join("site-out"), &name(None)), Some(Rebuild));
+        assert_eq!(
+            label_now(&t.path().join("site-out"), &Rules::default()),
+            None,
+            "taken out since"
+        );
+        assert!(found_by(t.path(), &name(Some("*.sln"))).is_empty());
+        run_git(t.path(), &["add", "-f", "site-out/a"]);
+        assert_eq!(found_by(t.path(), &name(None))[0].safety, Data, "committed");
+    }
+
+    #[test]
+    fn a_folder_the_user_adds_counts_once_unless_git_has_it() {
+        let (t, away) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        put(t.path(), "renders/node_modules/x/a");
+        put(away.path(), "frames/a");
+        let added = |p: PathBuf| Folder {
+            path: p,
+            safety: Rebuild,
+        };
+        let rules = Rules {
+            folders: vec![added(t.path().join("RENDERS")), added(away.path().join("frames"))],
+            ..Rules::default()
+        };
+        let v = found_by(t.path(), &rules);
+        assert_eq!(v.len(), 2, "one each, and nothing inside them again");
+        assert!(v
+            .iter()
+            .all(|i| i.safety == Rebuild && i.group == "Folders you added" && i.bytes == 5));
+        run_git(t.path(), &["init", "-q"]);
+        run_git(t.path(), &["add", "-f", "renders"]);
+        assert_eq!(label_now(&t.path().join("renders"), &rules), Some(Data));
+    }
+
+    #[test]
+    fn a_rule_that_is_off_hides_the_folder_and_what_is_in_it() {
+        let t = tempfile::tempdir().unwrap();
+        put(t.path(), "package.json");
+        put(t.path(), "node_modules/x/package.json");
+        put(t.path(), "node_modules/x/node_modules/y/a");
+        put(t.path(), ".next/a");
+        let off = Rules {
+            off: vec!["build/node_modules/package.json".into()],
+            ..Rules::default()
+        };
+        let v = found_by(t.path(), &off);
+        assert_eq!((v.len(), v[0].group.as_str()), (1, ".next"));
+        assert_eq!(label_now(&t.path().join("node_modules"), &off), None);
     }
 
     #[test]

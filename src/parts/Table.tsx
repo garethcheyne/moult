@@ -22,7 +22,7 @@ type Props<T> = {
   id: (row: T) => string
   columns: Column<T>[]
   /** `locked` gives the reason a row can’t be ticked. */
-  check?: { name: (row: T) => string; on: (row: T) => boolean; locked: (row: T) => string | undefined; set: (rows: T[], on: boolean) => void }
+  check?: { /** Used in place of “Select” for screen readers. */ verb?: string; name: (row: T) => string; on: (row: T) => boolean; locked: (row: T) => string | undefined; set: (rows: T[], on: boolean) => void }
   onMenu?: (e: MouseEvent, row: T) => void
   /** Show only this many until asked for the rest. */
   first?: number
@@ -81,7 +81,7 @@ export function Table<T>({ label, rows, id, columns, check, onMenu, first = Infi
                   <td className="tick">
                     {why
                       ? <span title={why}><Lock /><span className="hidden">{why}</span></span>
-                      : <label><input type="checkbox" aria-label={`Select ${check.name(r)}`} checked={on} onChange={(e) => tick(r, e.target.checked, (e.nativeEvent as globalThis.MouseEvent).shiftKey)} /></label>}
+                      : <label><input type="checkbox" aria-label={`${check.verb ?? 'Select'} ${check.name(r)}`} checked={on} onChange={(e) => tick(r, e.target.checked, (e.nativeEvent as globalThis.MouseEvent).shiftKey)} /></label>}
                   </td>
                 )}
                 {columns.map((c, i) => <td key={i} className={`${c.end ? 'end' : ''}${c.extra ? ' extra' : ''}`}>{c.cell(r)}</td>)}

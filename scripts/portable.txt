@@ -1,0 +1,7 @@
+This is the portable Moult. Run Moult.exe. Nothing is installed.
+
+While this file is here, Moult keeps its settings in "Moult data" beside it. Keep this file
+with it. To update, close Moult and unpack the newer zip over this folder.
+
+Keys for servers only work in the Windows account that made them, so on another PC you add
+your servers again. It needs Microsoft Edge WebView2, which Windows 11 has.

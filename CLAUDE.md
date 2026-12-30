@@ -10,6 +10,12 @@ shows what is safe to delete and what it costs to get back.
   files, filling in live), finds dev caches and Docker storage, and cleans build folders
   and caches. A right-click menu opens, recycles or deletes anything. Biggest files can be
   ticked and removed together. Folders show which app they belong to, with its uninstaller.
+- **Dashboard:** the first page. Physical disks, network mounts and servers are kept apart, as the owner asked.
+- **Old projects** (`Tidy.tsx`, `tidy.rs`): build folders in projects untouched for 1 to 12 months. An optional
+  sign-in check (`--tidy`, in the user's Run key) asks at most once a week, for 1 GB or more. It only asks.
+- **Settings:** built-in rules can be turned off, and the user adds folders or names to treat as build output.
+- **Portable copy:** the same program with `portable.txt` beside it (`portable.rs`). Settings go in `Moult data`
+  there. No sign-in check, and no self-update: it opens the download page.
 - **Drives:** lists fixed, USB and mapped network drives. Network drives are view only (the guard
   refuses them), and USB drives have no Recycle Bin, so only "Delete for good" is offered.
 - **Docker:** removes build cache, unused images and volumes, and compacts its disk. The
@@ -35,6 +41,8 @@ shows what is safe to delete and what it costs to get back.
 
 - `crates/moult-scan/`: the scanner. Only reads. `projects.rs` holds the build folder
   rules, `caches.rs` the cache locations, `docker.rs` Docker and its virtual disk.
+- `crates/moult-scan/src/rules.rs`: which built-in rules are off, and the user's own. `src-tauri/src/rules.rs`
+  checks and saves them.
 - `crates/moult-scan/src/tree.rs`: the whole-drive walk, without administrator rights.
   Reading the NTFS file table instead would be faster but needs them.
 - `crates/moult-clean/`: the only code that deletes. Keep it that way. `guard.rs` lists
@@ -84,6 +92,9 @@ shows what is safe to delete and what it costs to get back.
 - Space inside Docker's virtual disk is shown apart from drive space: removing images or
   build cache frees nothing in Windows until the disk is compacted.
 - node_modules files hard-linked to the pnpm store count once, under the store.
+- A new build folder rule needs a project file beside it, and `true` (Git must ignore it) if the name is common.
+  Leave out folders that can hold more than build output; the list is above `RULES` in `projects.rs`.
+- Every build folder must pass `guard::check` just before deletion, as the user's own rules can name any folder.
 - Committed files, or a common name such as `build` that Git doesn't ignore, always mean
   "Check first". Volumes are never added in bulk.
 - Docker is never started by a scan.

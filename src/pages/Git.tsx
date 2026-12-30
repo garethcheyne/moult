@@ -64,7 +64,7 @@ export function GitPage({ repos, setRepos, checking, version, roots, items, menu
     void invoke<number[]>('sizes', { paths }).then((n) => live && setSizes(Object.fromEntries(paths.map((p, i) => [p, n[i]]))))
     return () => void (live = false)
   }, [repos, version])
-  if (!roots.length) return <p className="note">Choose your project folders to compare their repositories.</p>
+  if (!roots.length) return <p className="note">Add your project folders in Settings to compare their repositories.</p>
 
   const q = query.trim().toLowerCase()
   const shown = repos

@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Moult",
         "width": 1240,
         "height": 860,

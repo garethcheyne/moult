@@ -22,13 +22,17 @@ const MEANING: Record<Safety, string> = {
 
 const TOPICS: [string, ReactNode][] = [
   ['Free up space quickly', <ol key="a">
-    <li>Open a drive and choose <b>Dev caches</b>.</li>
+    <li>Open <b>Dev caches</b>, or <b>Old projects</b> for the ones you’ve stopped working on.</li>
     <li>Choose <b>Select everything that rebuilds</b> at the bottom, or tick what you want.</li>
     <li>Choose <b>Review and clean</b>, check the list, then delete.</li>
   </ol>],
   ['Folders and biggest files', <>
     <p>Click a folder in the tree or on the map to go into it. Right-click anything to open it, copy its path or delete it.</p>
     <p>In Biggest files, tick the ones you don’t need. Hold Shift to tick a range, and click a column heading to sort.</p>
+  </>],
+  ['Folders Moult doesn’t know', <>
+    <p>Moult knows the usual build folders and caches. If yours is missing, right-click it in Folders and choose <b>Treat as build folder</b>, or add its name in <b>Settings</b> to find it in every project.</p>
+    <p>A name you add must be ignored by Git before Moult offers to clean it. Anything committed to Git always stays “Check first”.</p>
   </>],
   ['Recycle Bin or delete for good', <>
     <p>Moving to the Recycle Bin can be undone, but the space isn’t free until the bin is emptied. Deleting for good can’t be undone.</p>
@@ -76,14 +80,13 @@ function About({ updates: u, onUpdate }: AboutProps) {
       {error && <p className="note" role="alert">Couldn’t open your browser: {error}</p>}
       <h2 className="group">Updates</h2>
       <div className="top">
-        <p role="status">{u.news ? `Moult ${shown(u.news.version)} is ready.` : u.checking ? 'Looking for updates…' : u.checked ? 'You have the newest version.' : 'Moult hasn’t looked for updates yet.'}</p>
+        <p role="status">{u.news ? `Moult ${shown(u.news.version)} is ready.` : u.checking ? 'Looking for updates…' : u.checked ? 'You have the newest version.' : 'Moult hasn’t looked for updates yet. You can have it look at every start, in Settings.'}</p>
         {u.news ? <button className="go" onClick={onUpdate}>See what’s new…</button> : <button disabled={u.checking} onClick={() => void u.check()}>Check for updates</button>}
       </div>
       {u.error && <p className="note" role="alert">{u.error}</p>}
-      <label className="check"><input type="checkbox" checked={u.auto} onChange={(e) => void u.choose(e.target.checked)} />Look for updates when Moult starts</label>
       <h2 className="group">Your privacy</h2>
       <p>Moult has no account, no tracking and no server of its own. It goes online only to look for updates on GitHub, to ask your Git remotes what they have, to push when you say so, and to reach servers you add. The tools it runs to clean up may go online themselves.</p>
-      <p>Your settings are in <code>%APPDATA%\local.moult.desktop</code>. Keys for servers are kept there too, encrypted for your Windows account.</p>
+      <p>Your settings are in {u.portable ? 'the “Moult data” folder beside Moult' : <code>%APPDATA%\local.moult.desktop</code>}. Keys for servers are kept there too, encrypted for your Windows account{u.portable && ', so on another PC you add them again'}.</p>
       <h2 className="group">Licence</h2>
       <p>© 2026 err403.com. Moult is open source under the MIT licence: you may use, change and share it, as long as you keep the licence with it.</p>
       <p>It comes without any warranty, so check what you delete and keep backups. The full licence is in LICENSE.txt, where Moult is installed.</p>

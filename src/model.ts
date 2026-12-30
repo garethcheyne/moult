@@ -41,9 +41,26 @@ export type Owned = {
   /** A desktop app that Windows doesn’t list, so this may be left over. */
   missing: boolean
 }
+/** What the user changed about which folders count as build output or caches. */
+export type Rules = {
+  off: string[]
+  names: { dir: string; beside: string | null; safety: Safety }[]
+  folders: { path: string; safety: Safety }[]
+}
+export type Builtin = { id: string; cache: boolean; tool: string; name: string; place: string; safety: Safety }
+export type AllRules = Rules & { builtin: Builtin[] }
 export type Outcome = { id: string; status: 'cleaned' | 'partly' | 'skipped'; freed: number; reason: string | null }
 /** `total` is 0 for a network drive that doesn’t answer. */
 export type Drive = { name: string; label: string; kind: 'fixed' | 'removable' | 'network'; total: number; free: number }
+/** Mapped letters often lead to one disk. Those report the same size and, bar a moment’s change, the same free space. */
+export function sameDisk(drives: Drive[]): Drive[][] {
+  const out: Drive[][] = []
+  for (const d of drives) {
+    const twin = out.find(([o]) => d.total > 0 && o.total === d.total && Math.abs(o.free - d.free) <= d.total / 1000)
+    twin ? twin.push(d) : out.push([d])
+  }
+  return out
+}
 export type Repo = {
   path: string
   name: string
@@ -262,3 +279,9 @@ export const shown = (version: string) => {
   const [date, build] = version.split('+')
   return build ? `${date.split('.').map((n) => n.padStart(2, '0')).join('.')}.${build}` : version
 }
+
+/** Less than this isn’t worth asking about after signing in. */
+export const WORTH = 2 ** 30
+/** A build folder in a project nobody has touched for a while. The same choice as `unused` in tidy.rs. */
+export const unused = (i: Item, months: number, now = Date.now()) =>
+  i.area === 'build' && easy(i) && canAdd(i) && i.lastActive !== null && now - i.lastActive > months * 2_627_000_000

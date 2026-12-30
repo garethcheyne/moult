@@ -73,6 +73,8 @@ type Doing = {
   owner?: Owned; uninstall: (o: Owned) => void
   toggle: (i: Item) => void; clean: (i: Item) => void; emptyBin: () => void
   remove: (t: Target, forGood: boolean) => void
+  /** Adds a folder to the ones that count as build output. */
+  treat: (t: Target) => void
 }
 /** What the menu offers for a file or folder. */
 export function actionsFor(t: Target, d: Doing): Action[] {
@@ -87,6 +89,7 @@ export function actionsFor(t: Target, d: Doing): Action[] {
           { label: d.isSelected ? 'Unselect' : 'Select for cleaning', run: () => d.toggle(item) },
           { label: 'Clean now…', run: () => d.clean(item), off: d.busy }]
       : []),
+    ...(t.folder && !bin && !item && d.kind !== 'network' ? ['line' as const, { label: 'Treat as build folder…', run: () => d.treat(t) }] : []),
     ...(d.owner?.id ? ['line' as const, { label: `Uninstall ${d.owner.app}…`, run: () => d.uninstall(d.owner!), off: d.busy }] : []),
     ...(d.kind === 'network' ? [] : ['line' as const]),
     ...(d.kind === 'network' ? [] : bin

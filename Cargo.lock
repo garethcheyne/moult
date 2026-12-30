@@ -2527,6 +2527,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tempfile",
+ "winreg 0.55.0",
 ]
 
 [[package]]

@@ -3,15 +3,12 @@ import { ago, canAdd, easy, groups, size, total, type Item } from '../model'
 import { Named, Table, actionColumn, labelColumn, sizeColumn, type Column } from '../parts/Table'
 import type { Ctx } from '../parts/ui'
 
-const THREE_MONTHS = 91 * 86_400_000
 const FIRST = 6
 
 export function CachesPage({ items, scanning, roots, selected, toggleItems, setItems, reveal, menu }: { items: Item[]; scanning: boolean; roots: string[] } & Ctx) {
   const [query, setQuery] = useState('')
-  const [old, setOld] = useState(false)
   const q = query.trim().toLowerCase()
-  const shown = items.filter((i) =>
-    `${i.group} ${i.name} ${i.note}`.toLowerCase().includes(q) && (!old || (i.lastActive !== null && Date.now() - i.lastActive > THREE_MONTHS)))
+  const shown = items.filter((i) => `${i.group} ${i.name} ${i.note}`.toLowerCase().includes(q))
   const shared = items.filter((i) => i.shared).reduce((n, i) => n + i.bytes, 0)
   const name: Column<Item> = {
     title: 'Name', sort: (i) => i.name.toLowerCase(),
@@ -32,9 +29,6 @@ export function CachesPage({ items, scanning, roots, selected, toggleItems, setI
         <h2>Caches and build output, {size(total(items))}</h2>
         <input type="search" aria-label="Search caches" placeholder="Search projects and caches" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
-      <div className="picker">
-        <label className="check"><input type="checkbox" checked={old} onChange={(e) => setOld(e.target.checked)} />Show only what’s been unused for 3 months or more</label>
-      </div>
       {shared > 0 && <p className="note group">{size(shared)} of node_modules is shared with the pnpm store. It’s counted once, under pnpm store.</p>}
       {groups(shown).map((g) => {
         const can = g.items.filter(easy)
@@ -54,7 +48,7 @@ export function CachesPage({ items, scanning, roots, selected, toggleItems, setI
       })}
       {!shown.length && (
         <p className="note group">
-          {scanning ? 'Looking for caches…' : items.length ? 'No caches match. Clear the search or the filter.' : roots.length ? 'No developer caches on this drive.' : 'Choose your project folders to find build output.'}
+          {scanning ? 'Looking for caches…' : items.length ? 'No caches match. Clear the search.' : roots.length ? 'No developer caches on this PC.' : 'Add your project folders in Settings to find build output.'}
         </p>
       )}
     </div>

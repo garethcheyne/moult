@@ -52,7 +52,7 @@ function main([task, version, folder]) {
   if (task === 'plan') {
     if (!notes) throw new Error('CHANGELOG.md has nothing under Unreleased. Say what changed, then release.')
     const v = next(execFileSync('git', ['tag', '--list', 'v*'], { encoding: 'utf8' }).split(/\s+/), new Date())
-    const out = `version=${v}\nsemver=${semver(v)}\ninstaller=${installer(v)}\n`
+    const out = `version=${v}\nsemver=${semver(v)}\ninstaller=${installer(v)}\nportable=Moult_${v}_x64-portable\n`
     process.stdout.write(out)
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, out)
   } else if (task === 'notes') process.stdout.write(`${notes}\n`)

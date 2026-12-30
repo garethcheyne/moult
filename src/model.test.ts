@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { address, ago, byHand, byKind, canAdd, careful, easy, gains, nameOf, onDrive, owners, parentOf, places, shown, size, type Item } from './model'
+import { address, ago, byHand, byKind, canAdd, careful, easy, gains, nameOf, onDrive, owners, parentOf, places, sameDisk, shown, size, unused, type Item } from './model'
 
 const GB = 2 ** 30
 const item = (o: Partial<Item>): Item => ({
@@ -92,4 +92,17 @@ test('a whole address can be typed in one box', () => {
 
 test('versions show as a date and a count', () => {
   expect([shown('2026.12.30+1'), shown('2027.1.5+12'), shown('0.1.0')]).toEqual(['2026.12.30.1', '2027.01.05.12', '0.1.0'])
+})
+
+test('mapped letters that lead to one disk count once', () => {
+  const d = (name: string, total: number, free: number) => ({ name, label: '', kind: 'network' as const, total, free })
+  const sets = sameDisk([d('V:', 10_000, 4000), d('W:', 10_000, 4001), d('X:', 10_000, 900), d('Y:', 0, 0), d('Z:', 0, 0)])
+  expect(sets.map((l) => l.map((x) => x.name))).toEqual([['V:', 'W:'], ['X:'], ['Y:'], ['Z:']])
+})
+
+test('only build folders that come back count as old', () => {
+  const now = 1000 * 86_400_000
+  const aged = (days: number, over: Partial<Item> = {}) => item({ area: 'build', safety: 'download', clean: 'folder', lastActive: now - days * 86_400_000, ...over })
+  expect([unused(aged(95), 3, now), unused(aged(85), 3, now), unused(aged(85), 2, now)]).toEqual([true, false, true])
+  expect([aged(900, { safety: 'data', clean: 'no' }), aged(900, { shared: true }), aged(900, { area: 'cache' }), aged(0, { lastActive: null })].some((i) => unused(i, 1, now))).toBe(false)
 })

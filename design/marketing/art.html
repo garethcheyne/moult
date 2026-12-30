@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><title>Moult artwork</title>
+<!-- One page, four pictures: ?promo 1400x560, ?social 1200x630, ?square 1080x1080, ?icon 128x128. make.mjs renders them. -->
+<style>
+@font-face{font-family:F;font-weight:400 700;src:url(../../node_modules/@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2)}
+@font-face{font-family:H;font-weight:100 900;src:url(../../node_modules/@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2)}
+*{margin:0;box-sizing:border-box}
+main{position:relative;width:100vw;height:100vh;overflow:hidden;background:radial-gradient(circle at 12% 15%,#1a5564,#0b2f3a 55%);color:#eef7f5;font-family:F}
+.words{position:absolute;left:72px;top:72px;width:560px}
+.name{display:flex;align-items:center;gap:18px;font-size:76px;font-weight:700;line-height:1;letter-spacing:-.02em}
+.name svg{width:84px}
+h1{margin-top:40px;font-size:58px;line-height:1.06;letter-spacing:-.015em}
+p{margin-top:24px;font:500 24px/1.42 H;color:#cfe3e4}
+.tags{display:flex;gap:10px;margin-top:30px;font:600 18px H}
+.tags span{padding:8px 16px;border-radius:99px;background:#1b4a57}
+.tags span:first-child{background:#86e3d3;color:#06262b}
+.shot{position:absolute;border-radius:16px;box-shadow:0 30px 80px #03151bcc,0 0 0 1px #2d6a79}
+.promo .shot{left:690px;top:64px;width:900px}
+.social .words{top:60px;width:500px}.social h1{font-size:52px;margin-top:34px}.social p{font-size:22px}
+.social .shot{left:610px;top:88px;width:860px}
+.square .words{left:80px;top:76px;width:920px}.square h1{font-size:76px;margin-top:36px}.square p{width:760px;font-size:28px;margin-top:20px}.square .tags{margin-top:26px}
+.square .shot{left:80px;top:560px;width:1060px}
+.icon main{background:none}.icon main>*{display:none}.icon main .mark{display:block;width:128px;height:128px}
+.mark{display:none}
+</style>
+<main>
+  <img class="mark" src="../logo/moult-icon.svg" alt="">
+  <div class="words">
+    <div class="name"><svg viewBox="2 8 60 54" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 54V41a10.25 10.25 0 0 1 20.5 0V54M32 41a10.25 10.25 0 0 1 20.5 0V54" stroke="#ff7461" stroke-width="9"/><path d="M4.5 36A17.5 17.5 0 0 1 32 24.5A17.5 17.5 0 0 1 59.5 36" stroke="#eef7f5" stroke-width="4.5" transform="rotate(13 59.5 36)"/></svg>Moult</div>
+    <h1>It’s always node_modules.</h1>
+    <p>See what fills your disk, what’s safe to delete, and what it costs to get back.</p>
+    <div class="tags"><span>Free</span><span>Open source</span><span>Windows</span></div>
+  </div>
+  <img class="shot" src="out/dashboard.png" alt="">
+</main>
+<script>document.documentElement.className = location.search.slice(1)</script>

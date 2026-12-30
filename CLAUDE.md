@@ -75,6 +75,7 @@ shows what is safe to delete and what it costs to get back.
 - `scripts/licences.mjs` writes `THIRD-PARTY-LICENCES.txt`. Run it after
   changing dependencies. `scripts/icon.py` builds `icon.ico`.
 - `design/banner/`: the README banner, `banner.html` rendered to `banner.png`.
+- `design/marketing/`: screenshots of a made-up PC, artwork and post texts. `make.mjs` makes the pictures.
 - `design/installer/`: the installer artwork as HTML. The bitmaps are in `src-tauri/installer/`.
 - `design/mockup.html`: the original mockup, with an early idea of the SSH flow.
   Online copy: https://claude.ai/artifact/VUcrtMhxGWSLhMMrHatzAX

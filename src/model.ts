@@ -31,8 +31,27 @@ export type Entry = {
   unreadable: number
   children: Entry[]
 }
+/** A folder that belongs to an app. */
+export type Owned = {
+  path: string
+  app: string
+  /** Set if Windows lists the app as installed. */
+  id: string | null
+  program: boolean
+  /** A desktop app that Windows doesn’t list, so this may be left over. */
+  missing: boolean
+}
 export type Outcome = { id: string; status: 'cleaned' | 'partly' | 'skipped'; freed: number; reason: string | null }
 export type Drive = { name: string; total: number; free: number }
+/** Files Windows keeps memory in. */
+export type Memory = {
+  pageBytes: number
+  pageUsed: number
+  pagePeak: number
+  sizing: 'automatic' | 'slim' | 'custom'
+  hibernateBytes: number
+  battery: boolean
+}
 export type Docker = {
   state: 'notInstalled' | 'notRunning' | 'ready'
   diskPath: string | null
@@ -76,6 +95,8 @@ export const counted = (i: Item) => (i.shared ? 0 : i.bytes)
 /** Can go in bulk. Anything else needs a decision about that one item. */
 export const easy = (i: Item) => (i.safety === 'rebuild' || i.safety === 'download') && !i.shared
 export const canAdd = (i: Item) => i.clean !== 'no'
+/** Docker things that need a decision each, such as volumes. */
+export const byHand = (i: Item) => i.area === 'docker' && i.safety === 'data' && !!i.command
 export const total = (items: Item[]) => items.reduce((n, i) => n + counted(i), 0)
 
 /** Space freed on the drive, and space freed only inside Docker's virtual disk. */
@@ -138,4 +159,35 @@ export function places(items: Item[]) {
       return list.reduce((n, [p, found]) => (p === base || p.startsWith(base + '\\') ? n + total(found.filter((i) => easy(i) && canAdd(i))) : n), 0)
     },
   }
+}
+
+/** Finds the app a path belongs to. */
+export function owners(list: Owned[]) {
+  const byPath = new Map(list.map((o) => [o.path.toLowerCase(), o]))
+  const at = (path: string) => byPath.get(path.toLowerCase())
+  return {
+    at,
+    /** The app of the path itself, or of the nearest folder around it. */
+    of(path: string) {
+      for (let p = path; p.length > 2; p = p.slice(0, Math.max(0, p.lastIndexOf('\\')))) {
+        const o = at(p)
+        if (o) return o
+      }
+      return undefined
+    },
+  }
+}
+
+const HOLDS: [RegExp, string][] = [
+  [/\.(ost|pst)$/i, 'Holds a mailbox'],
+  [/\.(vhdx?|avhdx|vmdk|vdi|qcow2|vmem)$/i, 'Holds a virtual computer’s disk'],
+  [/\.(mdf|ldf|ndf|sqlite3?|db|mdb|accdb|bak)$/i, 'May hold a database'],
+  [/\.(kdbx|pfx|p12|pem|key)$/i, 'Holds passwords or keys'],
+]
+/** Why a file needs a look before it goes, or nothing. “Select all” skips these. */
+export function careful(path: string, app: string | undefined): string | undefined {
+  const hit = HOLDS.find(([end]) => end.test(path))
+  if (hit) return hit[1]
+  if (app) return `${app} uses it`
+  return /\\AppData\\(?!Local\\Temp\\)/i.test(path) ? 'An app keeps it here' : undefined
 }

@@ -8,8 +8,13 @@ shows what is safe to delete and what it costs to get back.
 - The owner agreed to the name Moult and said to start building.
 - **Working:** a desktop app that reads the whole drive (folder tree, map and biggest
   files, filling in live), finds dev caches and Docker storage, and cleans build folders
-  and caches. A right-click menu opens, recycles or deletes anything. Docker is view only.
-- Next: Docker cleaning and the guided compact. Then SSH.
+  and caches. A right-click menu opens, recycles or deletes anything. Biggest files can be
+  ticked and removed together. Folders show which app they belong to, with its uninstaller.
+- **Docker:** removes build cache, unused images and volumes, and compacts its disk. The
+  whole compact (stop, compact, start) has not been run on a real Docker yet.
+- **Windows page:** shrinks the page file, turns hibernation off, empties the Recycle Bin.
+  The first two need an administrator. The owner has used both on their PC.
+- Next: SSH.
 - Private GitHub repository: garethcheyne/moult.
 
 ## Files
@@ -19,7 +24,8 @@ shows what is safe to delete and what it costs to get back.
 - `crates/moult-scan/src/tree.rs`: the whole-drive walk, without administrator rights.
   Reading the NTFS file table instead would be faster but needs them.
 - `crates/moult-clean/`: the only code that deletes. Keep it that way. `guard.rs` lists
-  the places it always refuses.
+  the places it always refuses. `docker.rs` runs Docker's commands and the compact steps,
+  `compact.rs` shrinks a virtual disk, `memory.rs` changes page file and hibernation.
 - `src-tauri/`: the window and its commands. Settings: `settings.json` in the app's
   config folder (`%APPDATA%\local.moult.desktop`).
 - `src/`: the React interface. `model.ts` holds the sums, `DriveView.tsx` the tree,
@@ -43,11 +49,18 @@ shows what is safe to delete and what it costs to get back.
 - Committed files, or a common name such as `build` that Git doesn't ignore, always mean
   "Check first". Volumes are never added in bulk.
 - Docker is never started by a scan.
+- Compacting: trim inside the disk, stop Docker Desktop, `wsl --shutdown`, compact, start
+  Docker and the same containers again, whatever failed. WSL holds every disk until all of
+  WSL stops, so other running Linux systems are named first. No administrator is needed.
+- Every list page uses `ListRow` in `ui.tsx`: tick box, label, size, action. Actions on what
+  is ticked sit in the bottom bar.
+- "Select all" skips files that may hold something precious (`careful` in `model.ts`).
+- Nothing inside `.git`, `.ssh` or Windows' saved sign-ins can be deleted.
 - Cleaning takes item IDs, never paths. Each item is labelled again just before removal.
 - Right-click deletes take a path, which must pass `guard::check` and be confirmed.
 - A folder is renamed before deletion, which Windows refuses while files in it are open.
-- "Check first" items never go in the basket; the user removes them one at a time from the
-  right-click menu. The one exception is `pnpm store prune`, which keeps everything still in use.
+- "Check first" items can't be ticked for cleaning; the user removes them one at a time, from
+  the right-click menu or a Docker row's Remove button. Files on the Biggest files page can. The one exception is `pnpm store prune`, which keeps everything still in use.
 - Never test cleaning on the owner's real folders. Use temporary ones.
 
 ## What the owner asked for

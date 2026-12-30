@@ -6,12 +6,22 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    sync::{atomic::Ordering, mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     time::Duration,
 };
 
-use moult_clean::{Outcome, Status};
-use moult_scan::{Drive, DriveScan, Entry, Event, Item, Progress, Tree};
+use moult_clean::{
+    docker::{Compacted, Plan, Step},
+    Outcome, Status,
+};
+use moult_scan::{
+    apps::{self, Owned},
+    memory::Memory,
+    Area, Drive, DriveScan, Entry, Event, Item, Progress, Tree,
+};
 use serde::{Deserialize, Serialize};
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -30,8 +40,12 @@ struct App {
     trees: Mutex<HashMap<String, Arc<Tree>>>,
     /// What the last scan found, by ID.
     found: Mutex<HashMap<String, Item>>,
+    /// Installed apps from the last look, by ID.
+    apps: Mutex<HashMap<String, apps::App>>,
     /// Set while cleaning.
     clean: Mutex<Option<Arc<Progress>>>,
+    /// Set while Docker is stopped for compacting: closing would leave it stopped.
+    hold: AtomicBool,
 }
 
 #[derive(Serialize)]
@@ -145,6 +159,78 @@ fn clean(state: State<App>, ids: HashSet<String>, channel: Channel<Outcome>) -> 
     Ok(())
 }
 
+/// Removes one Docker item the user confirmed, such as an unused volume.
+#[tauri::command(async)]
+fn docker_remove(state: State<App>, id: String) -> Result<Outcome, String> {
+    let _only = Only::new(&state)?;
+    let item = state.found.lock().unwrap().get(&id).cloned();
+    let item = item
+        .filter(|i| i.area == Area::Docker)
+        .ok_or("Scan again, then try once more.")?;
+    let done = moult_clean::docker::remove(&item);
+    if done.status == Status::Cleaned {
+        state.found.lock().unwrap().remove(&id);
+    }
+    Ok(done)
+}
+
+/// Marks Moult as cleaning until dropped, so nothing else starts.
+struct Only<'a>(&'a App);
+impl<'a> Only<'a> {
+    fn new(app: &'a App) -> Result<Self, String> {
+        let mut running = app.clean.lock().unwrap();
+        if running.is_some() {
+            return Err("Moult is already cleaning.".into());
+        }
+        *running = Some(Arc::default());
+        Ok(Self(app))
+    }
+}
+impl Drop for Only<'_> {
+    fn drop(&mut self) {
+        self.0.hold.store(false, Ordering::Relaxed);
+        *self.0.clean.lock().unwrap() = None;
+    }
+}
+
+/// What would stop while Docker's disk is compacted.
+#[tauri::command(async)]
+fn compact_plan() -> Result<Plan, String> {
+    moult_clean::docker::plan()
+}
+
+/// Stops Docker, compacts its disk and starts it again. `agreed` holds the other
+/// Linux systems the user was told would stop.
+#[tauri::command(async)]
+fn compact(state: State<App>, agreed: Vec<String>, channel: Channel<Step>) -> Result<Compacted, String> {
+    let _only = Only::new(&state)?;
+    state.hold.store(true, Ordering::Relaxed);
+    moult_clean::docker::compact(&agreed, &|s| {
+        let _ = channel.send(s);
+    })
+}
+
+#[tauri::command(async)]
+fn memory() -> Memory {
+    moult_scan::memory::read()
+}
+
+/// Windows asks for an administrator. Returns whether it was allowed.
+#[tauri::command(async)]
+fn hibernate(window: tauri::WebviewWindow, on: bool) -> Result<bool, String> {
+    moult_clean::memory::hibernate(on, handle(&window))
+}
+
+/// Windows asks for an administrator. Returns whether it was allowed.
+#[tauri::command(async)]
+fn slim_page_file(window: tauri::WebviewWindow, slim: bool) -> Result<bool, String> {
+    moult_clean::memory::slim_page_file(slim, handle(&window))
+}
+
+fn handle(window: &tauri::WebviewWindow) -> isize {
+    window.hwnd().map_or(moult_clean::shell::NO_WINDOW, |h| h.0 as isize)
+}
+
 #[tauri::command]
 fn cancel_clean(state: State<App>) {
     if let Some(p) = state.clean.lock().unwrap().as_ref() {
@@ -255,6 +341,12 @@ fn can_remove(path: PathBuf) -> Result<(), String> {
     moult_clean::guard::check(&path).map(drop)
 }
 
+/// For each path, why it can't be deleted, or nothing if it can.
+#[tauri::command(async)]
+fn why_not(paths: Vec<PathBuf>) -> Vec<Option<String>> {
+    paths.iter().map(|p| moult_clean::guard::check(p).err()).collect()
+}
+
 /// Removes one file or folder the user picked and confirmed.
 #[tauri::command(async)]
 fn remove(window: tauri::WebviewWindow, state: State<App>, path: PathBuf, for_good: bool) -> Result<Outcome, String> {
@@ -268,7 +360,7 @@ fn remove(window: tauri::WebviewWindow, state: State<App>, path: PathBuf, for_go
         moult_clean::purge(&path)?
     } else {
         let real = moult_clean::guard::check(&path)?;
-        let owner = window.hwnd().map_or(moult_clean::shell::NO_WINDOW, |h| h.0 as isize);
+        let owner = handle(&window);
         let moved = moult_clean::shell::recycle(&real, owner)?;
         Outcome {
             id: path.to_string_lossy().into_owned(),
@@ -298,10 +390,7 @@ fn empty_bin(window: tauri::WebviewWindow, drive: String) -> Result<bool, String
     if !moult_scan::drives().iter().any(|d| d.name == drive) {
         return Err(format!("{drive} isn’t a drive on this PC."));
     }
-    moult_clean::shell::empty_bin(
-        &drive,
-        window.hwnd().map_or(moult_clean::shell::NO_WINDOW, |h| h.0 as isize),
-    )
+    moult_clean::shell::empty_bin(&drive, handle(&window))
 }
 
 /// Opens a folder in Explorer. Never a file, which could run it.
@@ -311,6 +400,57 @@ fn open_folder(path: PathBuf) -> Result<(), String> {
         return Err("That folder is no longer there.".into());
     }
     tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Which folders belong to which app.
+#[tauri::command(async)]
+fn app_folders(state: State<App>) -> Vec<Owned> {
+    let list = apps::installed();
+    let owned = apps::owned(&list);
+    *state.apps.lock().unwrap() = list.into_iter().map(|a| (a.id.clone(), a)).collect();
+    owned
+}
+
+#[tauri::command(async)]
+fn sizes(state: State<App>, paths: Vec<PathBuf>) -> Vec<u64> {
+    paths
+        .iter()
+        .map(|p| tree_of(&state, p).map_or(0, |t| t.size(p)))
+        .collect()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Opened {
+    Uninstaller,
+    Settings,
+    Refused,
+}
+
+/// Opens an app's own uninstaller, or Windows Settings if it has none.
+#[tauri::command(async)]
+fn uninstall(window: tauri::WebviewWindow, state: State<App>, id: String) -> Result<Opened, String> {
+    let app = state
+        .apps
+        .lock()
+        .unwrap()
+        .get(&id)
+        .cloned()
+        .ok_or("Scan again, then try once more.")?;
+    match app.uninstall {
+        Some(command) => {
+            let owner = handle(&window);
+            let opened = moult_clean::shell::uninstall(&command, owner)?;
+            Ok(if opened { Opened::Uninstaller } else { Opened::Refused })
+        }
+        None => open_apps_settings().map(|()| Opened::Settings),
+    }
+}
+
+/// Opens the list of installed apps in Windows Settings.
+#[tauri::command(async)]
+fn open_apps_settings() -> Result<(), String> {
+    tauri_plugin_opener::open_url("ms-settings:appsfeatures", None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Shows a file or folder in Explorer, without opening it.
@@ -332,6 +472,13 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                if w.state::<App>().hold.load(Ordering::Relaxed) {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             info,
             set_roots,
@@ -343,11 +490,22 @@ fn main() {
             folder_list,
             biggest_files,
             clean,
+            docker_remove,
+            compact_plan,
+            compact,
+            memory,
+            hibernate,
+            slim_page_file,
             cancel_clean,
             can_remove,
+            why_not,
             remove,
             empty_bin,
             open_folder,
+            app_folders,
+            sizes,
+            uninstall,
+            open_apps_settings,
             reveal
         ])
         .run(tauri::generate_context!())

@@ -23,7 +23,6 @@ const ITSELF: &[(&str, &str)] = &[
     ("USERPROFILE", "Pictures"),
     ("USERPROFILE", "Music"),
     ("USERPROFILE", "Videos"),
-    ("USERPROFILE", ".ssh"),
     ("OneDrive", ""),
     ("LOCALAPPDATA", ""),
     ("LOCALAPPDATA", "Microsoft"),
@@ -33,6 +32,19 @@ const ITSELF: &[(&str, &str)] = &[
     ("USERPROFILE", r"AppData\LocalLow"),
     ("APPDATA", ""),
     ("APPDATA", "Microsoft"),
+];
+/// Keys and saved sign-ins, which nothing can bring back.
+const SECRETS: &[(&str, &str)] = &[
+    ("USERPROFILE", ".ssh"),
+    ("USERPROFILE", ".gnupg"),
+    ("APPDATA", "gnupg"),
+    ("APPDATA", r"Microsoft\Protect"),
+    ("APPDATA", r"Microsoft\Crypto"),
+    ("APPDATA", r"Microsoft\Credentials"),
+    ("APPDATA", r"Microsoft\Vault"),
+    ("APPDATA", r"Microsoft\SystemCertificates"),
+    ("LOCALAPPDATA", r"Microsoft\Credentials"),
+    ("LOCALAPPDATA", r"Microsoft\Vault"),
 ];
 /// Names at the top of a drive that belong to Windows.
 const TOP: &[&str] = &[
@@ -50,7 +62,12 @@ const TOP: &[&str] = &[
     "dumpstack.log.tmp",
     "documents and settings",
     "perflogs",
+    "$winreagent",
+    "$windows.~bt",
+    "config.msi",
 ];
+
+const WINDOWS: &str = "Windows needs that.";
 
 /// The real path to delete, or why it must stay.
 pub fn check(path: &Path) -> Result<PathBuf, String> {
@@ -60,6 +77,13 @@ pub fn check(path: &Path) -> Result<PathBuf, String> {
     };
     if !path.is_absolute() {
         return Err("That isn’t a full path.".into());
+    }
+    // Checked before opening it: Windows keeps some of these locked.
+    let mut parts = path.components().skip(2);
+    if let (Some(name), None) = (parts.next(), parts.next()) {
+        if TOP.contains(&name.as_os_str().to_string_lossy().to_lowercase().as_str()) {
+            return Err(WINDOWS.into());
+        }
     }
     let link = fs::symlink_metadata(path).map_err(gone)?.is_symlink();
     if link {
@@ -81,7 +105,16 @@ pub fn check(path: &Path) -> Result<PathBuf, String> {
         return Err("That’s a whole drive.".into());
     };
     if TOP.contains(&first.as_os_str().to_string_lossy().as_ref()) {
-        return Err("Windows needs that.".into());
+        return Err(WINDOWS.into());
+    }
+    let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    if name.starts_with("ntuser.") || name.starts_with("usrclass.dat") {
+        return Err("Windows keeps your settings in that.".into());
+    }
+    // Git needs every file in there. The whole folder, or the project, can go.
+    let mut above = target.ancestors().skip(1);
+    if above.any(|a| a.file_name().is_some_and(|n| n == ".git")) {
+        return Err("It’s part of a project’s Git history. Deleting it would break the repository.".into());
     }
     let place = |&(var, sub): &(&str, &str)| {
         let base = env::var_os(var).filter(|v| !v.is_empty())?;
@@ -91,8 +124,15 @@ pub fn check(path: &Path) -> Result<PathBuf, String> {
     };
     for p in WHOLE.iter().filter_map(place) {
         if p.starts_with(&target) || target.starts_with(&p) {
-            return Err("Windows or installed programs need that. Uninstall programs from Settings, and clean Docker with Docker.".into());
+            return Err("Windows, Docker or an installed program needs that.".into());
         }
+    }
+    if SECRETS
+        .iter()
+        .filter_map(place)
+        .any(|p| p.starts_with(&target) || target.starts_with(&p))
+    {
+        return Err("Your keys or saved sign-ins are in there, and nothing can bring them back.".into());
     }
     if ITSELF.iter().filter_map(place).any(|p| p.starts_with(&target)) {
         return Err("Windows expects that folder. You can delete what’s inside it.".into());
@@ -128,6 +168,8 @@ mod tests {
             home.clone(),
             home.parent().unwrap().into(),
             home.join("AppData"),
+            var("APPDATA").join(r"Microsoft\Protect"),
+            home.join("NTUSER.DAT"),
             var("LOCALAPPDATA"),
             home.join(r"AppData\Local\..\..\AppData"),
             env::current_exe().unwrap(),
@@ -136,6 +178,13 @@ mod tests {
             PathBuf::from(r"C:\no such folder"),
         ] {
             assert!(check(&p).is_err(), "{} must be refused", p.display());
+        }
+    }
+
+    #[test]
+    fn locked_system_files_give_the_real_reason() {
+        for f in ["pagefile.sys", "hiberfil.sys", "SwapFile.sys"] {
+            assert_eq!(check(&PathBuf::from(r"C:\").join(f)), Err(WINDOWS.into()));
         }
     }
 
@@ -153,6 +202,11 @@ mod tests {
             .unwrap();
         assert!(made.status.success());
         assert!(check(&link).is_err());
+        let pack = t.path().join("repo").join(".git").join("objects").join("a.pack");
+        fs::create_dir_all(pack.parent().unwrap()).unwrap();
+        fs::write(&pack, "").unwrap();
+        assert!(check(&pack).is_err());
+        assert!(check(&t.path().join("repo")).is_ok());
         // A link above it must not hide where it really is.
         let win = t.path().join("win");
         let made = moult_scan::quiet("cmd")

@@ -23,6 +23,8 @@ pub enum State {
 #[serde(rename_all = "camelCase")]
 pub struct DockerReport {
     pub state: State,
+    /// The engine that was asked, so that a command goes to the same one.
+    pub context: String,
     /// Docker Desktop's virtual disk, if found.
     pub disk_path: Option<PathBuf>,
     /// What that disk takes up in Windows.
@@ -84,6 +86,7 @@ pub fn scan(emit: &(dyn Fn(Event) + Sync)) -> DockerReport {
     let disk = virtual_disk();
     let mut report = DockerReport {
         state: State::NotInstalled,
+        context: String::new(),
         disk_bytes: disk.as_ref().map(|d| d.1),
         disk_path: disk.map(|d| d.0),
         used_bytes: None,
@@ -100,6 +103,7 @@ pub fn scan(emit: &(dyn Fn(Event) + Sync)) -> DockerReport {
         Run::Ok(os) => os.trim() == "Docker Desktop",
     };
     report.state = State::Ready;
+    report.context = context();
     if !desktop {
         // Another engine, maybe on another computer: this PC's disk isn't its disk.
         report.disk_bytes = None;
@@ -133,7 +137,9 @@ pub fn scan(emit: &(dyn Fn(Event) + Sync)) -> DockerReport {
         .find(|s| s.kind == "Images")
         .map_or(0, |s| bytes(&s.size));
     if let Ok(u) = serde_json::from_str::<Usage>(&detail) {
-        items(&u, images_total).into_iter().for_each(|i| emit(Event::Item(i)));
+        items(&u, images_total, &report.context)
+            .into_iter()
+            .for_each(|i| emit(Event::Item(i)));
     }
     if let (Some(disk), Some(used), Some(path)) = (report.disk_bytes, used, &report.disk_path) {
         let gap = disk.saturating_sub(used);
@@ -170,7 +176,8 @@ fn item(group: &str, name: &str, bytes: u64, safety: Safety, note: &str) -> Item
     }
 }
 
-fn items(u: &Usage, images_total: u64) -> Vec<Item> {
+fn items(u: &Usage, images_total: u64, context: &str) -> Vec<Item> {
+    let run = |args: String| Some(format!("docker --context {context} {args}"));
     let mut out = Vec::new();
     // Images share layers, so an unused image frees only its unique part.
     let mut unused = 0;
@@ -190,10 +197,10 @@ fn items(u: &Usage, images_total: u64) -> Vec<Item> {
             (Safety::Data, "Pull it again, or rebuild it if you made it")
         };
         let mut it = item("Unused images", &name, size, safety, note);
-        it.command = Some(format!(
-            "docker image rm {}",
-            if untagged { short.to_string() } else { name }
-        ));
+        it.command = run(format!("image rm {}", if i.tag == "<none>" { short } else { &name }));
+        if untagged {
+            it.clean = Clean::CommandOnly;
+        }
         out.push(it);
     }
     out.push(item(
@@ -226,7 +233,7 @@ fn items(u: &Usage, images_total: u64) -> Vec<Item> {
             Safety::Data,
             "May hold a database",
         );
-        it.command = Some(format!("docker volume rm {}", v.name));
+        it.command = run(format!("volume rm {}", v.name));
         out.push(it);
     }
     // Shared entries are also counted as image layers.
@@ -243,7 +250,8 @@ fn items(u: &Usage, images_total: u64) -> Vec<Item> {
         Safety::Rebuild,
         "Next image build is slower",
     );
-    it.command = Some("docker builder prune --all".into());
+    it.command = run("builder prune --all --force".into());
+    it.clean = Clean::CommandOnly;
     out.push(it);
     out.retain(|i| i.bytes > 0);
     out
@@ -262,6 +270,25 @@ fn bytes(s: &str) -> u64 {
         _ => return 0,
     };
     (s[..split].parse::<f64>().unwrap_or(0.0) * unit).max(0.0) as u64
+}
+
+fn context() -> String {
+    let mut c = quiet("docker");
+    c.args(["context", "show"]);
+    match output(c, 20) {
+        Run::Ok(s) if !s.trim().is_empty() => s.trim().into(),
+        _ => "default".into(),
+    }
+}
+
+/// The engine's name and virtual disk, if Docker Desktop is running on this PC.
+pub fn desktop() -> Option<(String, PathBuf)> {
+    let mut info = quiet("docker");
+    info.args(["info", "--format", "{{.OperatingSystem}}"]);
+    match output(info, 20) {
+        Run::Ok(os) if os.trim() == "Docker Desktop" => Some((context(), virtual_disk()?.0)),
+        _ => None,
+    }
 }
 
 fn virtual_disk() -> Option<(PathBuf, u64)> {
@@ -358,9 +385,13 @@ mod tests {
                 "Volumes":[{"Name":"db","Links":"0","Size":"3GB"},{"Name":"live","Links":"1","Size":"4GB"}]}"#,
         )
         .unwrap();
-        let v = items(&u, 5_000_000_000);
+        let v = items(&u, 5_000_000_000, "desktop-linux");
         let get = |n: &str| v.iter().find(|i| i.name == n).unwrap();
-        assert_eq!(get("db").safety, Safety::Data);
+        assert_eq!((get("db").safety, get("db").clean), (Safety::Data, Clean::No));
+        assert_eq!(
+            get("db").command.as_deref(),
+            Some("docker --context desktop-linux volume rm db")
+        );
         assert_eq!(
             (get("Volumes").safety, get("Volumes").bytes),
             (Safety::Keep, 4_000_000_000)

@@ -3,9 +3,11 @@
 //! This crate only reads. It has no code that deletes or changes anything, and
 //! the commands it runs (git, docker, wsl df) only report.
 
+pub mod apps;
 mod caches;
-mod docker;
+pub mod docker;
 mod drives;
+pub mod memory;
 mod projects;
 pub mod size;
 mod tree;

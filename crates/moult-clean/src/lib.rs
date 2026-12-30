@@ -7,7 +7,12 @@
 //! - Anything else the user picks by hand goes through `guard`, which refuses
 //!   places Windows, programs or Docker need.
 
+#[cfg(windows)]
+pub mod compact;
+pub mod docker;
 pub mod guard;
+#[cfg(windows)]
+pub mod memory;
 #[cfg(windows)]
 pub mod shell;
 
@@ -17,7 +22,7 @@ use std::{
     sync::atomic::{AtomicU32, AtomicU64, Ordering},
 };
 
-use moult_scan::{quiet, size, still_valid, Clean, Item, Progress, REMOVING};
+use moult_scan::{quiet, size, still_valid, Area, Clean, Item, Progress, REMOVING};
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -35,7 +40,8 @@ pub enum Status {
 pub struct Outcome {
     pub id: String,
     pub status: Status,
-    /// Bytes freed. Files shared with the pnpm store don't count.
+    /// Bytes freed. Files shared with the pnpm store don't count. For Docker
+    /// this is space inside its virtual disk, not on the drive.
     pub freed: u64,
     /// Why it wasn't fully cleaned.
     pub reason: Option<String>,
@@ -92,6 +98,9 @@ fn skipped(i: &Item, why: &str) -> Outcome {
 }
 
 fn one(i: &Item) -> Outcome {
+    if i.area == Area::Docker && i.clean == Clean::CommandOnly {
+        return docker::remove(i);
+    }
     let Some(path) = i.path.as_deref().filter(|_| i.clean != Clean::No) else {
         return skipped(i, "Moult doesn’t clean this");
     };

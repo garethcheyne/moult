@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
-import { LABEL, canAdd, size, type Item, type Outcome } from './model'
+import { LABEL, canAdd, size, type Item, type Outcome, type Owned } from './model'
 import { Dialog } from './ui'
 
 export type Target = { path: string; name: string; bytes: number; folder: boolean; item?: Item }
@@ -104,8 +104,9 @@ export function Remove({ target, forGood, onClose }: { target: Target; forGood: 
 }
 
 type Doing = {
-  busy: boolean; inBasket: boolean
+  busy: boolean; isSelected: boolean
   reveal: (p: string) => void; open: (p: string) => void; copy: (p: string) => void
+  owner?: Owned; uninstall: (o: Owned) => void
   toggle: (i: Item) => void; clean: (i: Item) => void; emptyBin: () => void
   remove: (t: Target, forGood: boolean) => void
 }
@@ -119,13 +120,119 @@ export function actionsFor(t: Target, d: Doing): Action[] {
     { label: 'Copy path', run: () => d.copy(t.path) },
     ...(item && canAdd(item)
       ? ['line' as const,
-          { label: d.inBasket ? 'Remove from basket' : 'Add to basket', run: () => d.toggle(item) },
+          { label: d.isSelected ? 'Unselect' : 'Select for cleaning', run: () => d.toggle(item) },
           { label: 'Clean now…', run: () => d.clean(item), off: d.busy }]
       : []),
+    ...(d.owner?.id ? ['line' as const, { label: `Uninstall ${d.owner.app}…`, run: () => d.uninstall(d.owner!), off: d.busy }] : []),
     'line',
     ...(bin
       ? [{ label: 'Empty Recycle Bin…', run: d.emptyBin, danger: true, off: d.busy }]
       : [{ label: 'Move to Recycle Bin…', run: () => d.remove(t, false), off: d.busy },
          { label: 'Delete for good…', run: () => d.remove(t, true), danger: true, off: d.busy }]),
   ]
+}
+
+/** Shows everything an app keeps on the drive, then opens its own uninstaller. */
+export function Uninstall({ app, folders, onClose }: { app: Owned; folders: Owned[]; onClose: (scan: boolean) => void }) {
+  const [sizes, setSizes] = useState<number[]>([])
+  const [state, setState] = useState<'ask' | 'uninstaller' | 'settings' | 'refused'>('ask')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    invoke<number[]>('sizes', { paths: folders.map((f) => f.path) }).then(setSizes, (e) => setError(String(e)))
+  }, [folders])
+  const rows = folders.map((f, i) => ({ ...f, bytes: sizes[i] ?? 0 })).sort((a, b) => b.bytes - a.bytes)
+  const go = () => invoke<typeof state>('uninstall', { id: app.id }).then(setState, (e) => setError(String(e)))
+  const settings = () => invoke('open_apps_settings').then(() => setState('settings'), (e) => setError(String(e)))
+  if (state === 'uninstaller' || state === 'settings') {
+    return (
+      <Dialog title={state === 'settings' ? `Find ${app.app} in Windows Settings` : `Finish in ${app.app}’s uninstaller`} onClose={() => onClose(false)}>
+        <p>{state === 'settings' ? 'The list of installed apps is open. Uninstall it there.' : 'It has opened in its own window.'} When it’s done, scan again to see what is left. Any folders it leaves behind can be deleted with a right-click.</p>
+        <div className="act">
+          <button className="plain" onClick={() => onClose(false)}>Close</button>
+          <button className="go" onClick={() => onClose(true)}>Scan again</button>
+        </div>
+      </Dialog>
+    )
+  }
+  return (
+    <Dialog title={`Uninstall ${app.app}?`} onClose={() => onClose(false)}>
+      <p><b>{size(rows.reduce((n, r) => n + r.bytes, 0))}</b> in {rows.length} folder{rows.length === 1 ? '' : 's'}</p>
+      <div className="list" tabIndex={0}>
+        {rows.map((r) => (
+          <div className="row two" key={r.path}>
+            <div><b>{r.program ? 'The app' : 'Its data'}</b><br /><code>{r.path}</code></div>
+            <span className="num">{size(r.bytes)}</span>
+          </div>
+        ))}
+      </div>
+      {app.app === 'Docker Desktop' && <p className="note warn">Uninstalling Docker Desktop also deletes every image, container and volume, including databases.</p>}
+      <p className="note">This opens the app’s own uninstaller. Many leave their data behind, and some delete it, so save anything you need first.</p>
+      {state === 'refused' && <p role="alert">Windows didn’t get permission, so nothing was uninstalled.</p>}
+      {error && <p role="alert">{error}</p>}
+      <div className="act">
+        <button className="plain" onClick={() => onClose(false)}>Cancel</button>
+        {error && <button onClick={settings}>Open Windows Settings</button>}
+        <button className="go" onClick={go}>Open uninstaller</button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Confirms removing several files, then removes them one by one. */
+export function RemoveMany({ targets, forGood, onClose }: { targets: Target[]; forGood: boolean; onClose: (removed: string[]) => void }) {
+  const [sure, setSure] = useState(false)
+  const [step, setStep] = useState<'ask' | 'busy' | 'done'>('ask')
+  const [gone, setGone] = useState<Target[]>([])
+  const [failed, setFailed] = useState<{ target: Target; why: string }[]>([])
+  const stop = useRef(false)
+  const go = async () => {
+    setStep('busy')
+    for (const target of targets) {
+      if (stop.current) break
+      try {
+        const o = await invoke<Outcome>('remove', { path: target.path, forGood })
+        if (o.status === 'cleaned') setGone((g) => [...g, target])
+        else setFailed((f) => [...f, { target, why: o.reason ?? 'It wasn’t removed' }])
+      } catch (e) {
+        setFailed((f) => [...f, { target, why: String(e) }])
+      }
+    }
+    setStep('done')
+  }
+  const sum = (list: Target[]) => size(list.reduce((n, t) => n + t.bytes, 0))
+  const count = (n: number) => `${n} file${n === 1 ? '' : 's'}`
+  const close = () => onClose(gone.map((t) => t.path))
+  if (step !== 'ask') {
+    const busy = step === 'busy'
+    const done = gone.length + failed.length
+    return (
+      <Dialog title={busy ? 'Removing…' : `${forGood ? 'Deleted' : 'Recycled'} ${count(gone.length)}, ${sum(gone)}`} locked={busy} onClose={close}>
+        {busy && <progress max={targets.length} value={done} aria-label="Files finished" />}
+        <p role="status">{done} of {targets.length} finished{!busy && done < targets.length && '. You stopped before the rest'}</p>
+        {!busy && !forGood && gone.length > 0 && <p className="note">The space isn’t free until the Recycle Bin is emptied.</p>}
+        {failed.length > 0 && (
+          <>
+            <b>Not removed</b>
+            <div className="list" tabIndex={0}>{failed.map((f) => <div className="row one" key={f.target.path}><div><b>{f.target.name}</b><span className="meta">{f.why}</span></div></div>)}</div>
+          </>
+        )}
+        <div className="act">{busy ? <button onClick={() => (stop.current = true)}>Stop</button> : <button className="go" onClick={close}>Close</button>}</div>
+      </Dialog>
+    )
+  }
+  return (
+    <Dialog title={forGood ? `Delete ${count(targets.length)} for good?` : `Move ${count(targets.length)} to the Recycle Bin?`} onClose={() => onClose([])}>
+      <p><b>{sum(targets)}</b> in total</p>
+      <div className="list" tabIndex={0}>
+        {targets.map((t) => <div className="row two" key={t.path}><div><b>{t.name}</b><br /><code>{t.path}</code></div><span className="num">{size(t.bytes)}</span></div>)}
+      </div>
+      {forGood
+        ? <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />I’ve checked this list, and I know these can’t be restored</label>
+        : <p className="note">You can restore them from the Recycle Bin. The space isn’t free until the bin is emptied. Windows may ask about files too big for the bin.</p>}
+      <div className="act">
+        <button className="plain" onClick={() => onClose([])}>Cancel</button>
+        <button className="go" disabled={forGood && !sure} onClick={go}>{forGood ? 'Delete for good' : 'Move to Recycle Bin'}</button>
+      </div>
+    </Dialog>
+  )
 }

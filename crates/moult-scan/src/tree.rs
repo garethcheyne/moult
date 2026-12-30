@@ -381,6 +381,10 @@ impl Tree {
                 d.dirs.iter().find(|x| x.name.eq_ignore_ascii_case(name))
             })
     }
+    /// A folder's size, or 0 if it is small or wasn't found.
+    pub fn size(&self, path: &Path) -> u64 {
+        self.find(path).map_or(0, |d| d.bytes)
+    }
     /// A folder and three levels below it, for the map.
     pub fn map(&self, path: &Path) -> Option<Entry> {
         let d = self.find(path)?;

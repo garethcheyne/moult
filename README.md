@@ -10,12 +10,16 @@ safe to remove, and what it costs to get back.
 ## What it does
 
 - **Folders:** a tree and a zoomable map of the whole drive, filling in as it is read.
-- **Biggest files:** the 200 largest files on the drive.
+- **Biggest files:** the 200 largest files on the drive. Tick as many as you like and remove
+  them together. Mailboxes, databases and app files are labelled "Check first".
 - **Dev caches:** `node_modules`, `.next`, `target`, `bin`/`obj`, npm, Cargo, Gradle,
   NuGet, Playwright and more, with search and a filter for projects unused for 3 months.
 - **Docker:** images, volumes, build cache, and the free space trapped in Docker
-  Desktop's virtual disk. View only for now.
-- **Clean:** collect items in a basket, review them, then delete.
+  Desktop's virtual disk. Remove what you don't need, then compact the disk: Moult stops
+  Docker, shrinks the disk and starts everything again.
+- **Windows:** the page file, hibernation file and Recycle Bin, with safe ways to shrink them.
+- **Apps:** folders show which app they belong to, with a link to its uninstaller.
+- **Clean:** tick items, review them, then delete.
 - **Right-click** anything to open it in Explorer, copy its path, move it to the Recycle
   Bin or delete it for good.
 
@@ -37,8 +41,8 @@ Every item has a label:
 - Each item is checked again just before it is removed, and skipped if it changed.
 - A folder with open files is skipped whole, not half deleted.
 - Links are removed, never followed.
-- Windows, installed programs, your main profile folders and Docker's data can't be deleted
-  from the right-click menu.
+- Windows, installed programs, your main profile folders, Docker's data, Git history, SSH keys
+  and saved sign-ins can't be deleted, by right-click or by ticking.
 - Where a tool has its own clean command, such as `npm cache clean`, Moult runs that.
 - Files that `node_modules` shares with the pnpm store are counted once.
 
@@ -78,6 +82,5 @@ cargo run -p moult-scan --example report -- C:\path\to\projects
 
 ## Not built yet
 
-- Cleaning Docker, and a guided compact of its virtual disk
 - Servers over SSH
 - Folders that need administrator rights to read

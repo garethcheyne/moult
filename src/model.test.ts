@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { ago, canAdd, easy, gains, onDrive, places, size, type Docker, type Item } from './model'
+import { ago, byHand, canAdd, careful, easy, gains, onDrive, owners, places, size, type Docker, type Item } from './model'
 
 const GB = 2 ** 30
 const item = (o: Partial<Item>): Item => ({
@@ -44,8 +44,30 @@ test('folders know what can go inside them', () => {
   expect(p.at('C:\\temp')).toBeUndefined()
 })
 
+test('a file inside an app’s folder belongs to that app', () => {
+  const o = owners([{ path: 'C:\\Users\\me\\.lmstudio', app: 'LM Studio', id: 'x', program: false, missing: false }])
+  expect(o.of('c:\\users\\me\\.lmstudio\\models\\a.gguf')?.app).toBe('LM Studio')
+  expect(o.of('C:\\Users\\me\\.lmstudio2')).toBeUndefined()
+  expect(o.at('C:\\Users\\me')).toBeUndefined()
+})
+
 test('text', () => {
   expect([size(159 * GB), size(1.5 * GB), size(5 * 2 ** 20), size(3), size(0)]).toEqual(['159 GB', '1.5 GB', '5 MB', 'under 1 MB', '0 GB'])
   const now = 1e12
   expect([0, 1, 20, 100, 800].map((d) => ago(now - d * 86_400_000, now))).toEqual(['today', '1 day ago', '2 weeks ago', '3 months ago', '2 years ago'])
+})
+
+test('files that may hold something precious are never part of select all', () => {
+  expect(careful('C:\\Mail\\me.ost', undefined)).toBe('Holds a mailbox')
+  expect(careful('D:\\vm\\ext4.VHDX', undefined)).toMatch(/virtual/)
+  expect(careful('C:\\Users\\g\\AppData\\Roaming\\Thing\\blob.bin', undefined)).toBeTruthy()
+  expect(careful('C:\\Games\\x.pak', 'Steam')).toBe('Steam uses it')
+  expect(careful('C:\\Users\\g\\Downloads\\setup.iso', undefined)).toBeUndefined()
+  expect(careful('C:\\Users\\g\\AppData\\Local\\Temp\\old.zip', undefined)).toBeUndefined()
+})
+
+test('volumes are removed one at a time, never ticked', () => {
+  const volume = item({ area: 'docker', safety: 'data', clean: 'no', command: 'docker volume rm db' })
+  expect([byHand(volume), canAdd(volume), easy(volume)]).toEqual([true, false, false])
+  expect(byHand(item({ area: 'build', safety: 'data', clean: 'no' }))).toBe(false)
 })

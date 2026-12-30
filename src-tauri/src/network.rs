@@ -14,7 +14,7 @@ use serde::Serialize;
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::{settings_file, App, Walked};
+use crate::{folders::Walked, settings_file, App};
 
 /// One change to `devices.json` at a time.
 static FILE: Mutex<()> = Mutex::new(());
@@ -90,7 +90,13 @@ pub async fn host_key(app: AppHandle, server: Server) -> Result<HostKey, String>
 #[tauri::command(async)]
 pub fn pick_key(app: AppHandle) -> Option<PathBuf> {
     let mut ask = app.dialog().file().set_title("Choose your private key");
-    if let Some(ssh) = app.path().home_dir().ok().map(|h| h.join(".ssh")).filter(|p| p.is_dir()) {
+    if let Some(ssh) = app
+        .path()
+        .home_dir()
+        .ok()
+        .map(|h| h.join(".ssh"))
+        .filter(|p| p.is_dir())
+    {
         ask = ask.set_directory(ssh);
     }
     ask.blocking_pick_file()?.into_path().ok()
@@ -98,11 +104,19 @@ pub fn pick_key(app: AppHandle) -> Option<PathBuf> {
 
 /// Signs in once with `login`, gives Moult its own key there and saves the device.
 #[tauri::command]
-pub async fn add_device(app: AppHandle, name: String, server: Server, host_key: String, login: Login) -> Result<Shown, String> {
+pub async fn add_device(
+    app: AppHandle,
+    name: String,
+    server: Server,
+    host_key: String,
+    login: Login,
+) -> Result<Shown, String> {
     let server = server.checked()?;
     // Fails now if the list can't be read, not after a key was added.
     load(&app)?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
     let device = moult_remote::add(format!("{now:x}"), &name, &server, &host_key, &login).await?;
     if let Err(e) = change(&app, |l| l.push(device.clone())) {
         let _ = moult_remote::remove(&device).await;
@@ -159,7 +173,12 @@ pub async fn scan_device(
     let key = place(&id, &disk);
     let show = |tree: Tree| {
         // A cancelled scan must not replace what a newer one found.
-        let live = state.remote.lock().unwrap().as_ref().is_some_and(|p| Arc::ptr_eq(p, &progress));
+        let live = state
+            .remote
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|p| Arc::ptr_eq(p, &progress));
         if live {
             state.trees.lock().unwrap().insert(key.clone(), Arc::new(tree));
         }

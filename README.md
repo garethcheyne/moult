@@ -70,6 +70,11 @@ pnpm tauri dev      # run it
 pnpm tauri build    # make an installer
 ```
 
+The installer lands in `target/release/bundle/nsis`. It installs for your account only, so it
+needs no administrator. It isn't signed yet, so Windows may warn about an unknown publisher.
+
+After changing dependencies, run `node scripts/licences.mjs` to update the licence lists.
+
 Tests:
 
 ```sh
@@ -92,9 +97,16 @@ cargo run -p moult-scan --example report -- C:\path\to\projects
 | `crates/moult-remote` | Servers over SSH. Changes only its own key there |
 | `src-tauri` | The window and its commands |
 | `src` | The React interface |
-| `design` | Logo and the original mockup |
+| `design` | Logo, installer artwork and the original mockup |
+| `scripts` | Builds the icon and the licence lists |
 
 ## Not built yet
 
 - Cleaning on servers: they are view only for now
 - Folders that need administrator rights to read
+
+## Licence
+
+© 2026 Gareth Cheyne. All rights reserved: see [LICENSE.txt](LICENSE.txt). The open source
+software in Moult keeps its own licences, listed in
+[THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt) and in the app under Help.

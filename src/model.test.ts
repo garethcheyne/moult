@@ -1,12 +1,11 @@
 import { expect, test } from 'vitest'
-import { address, nameOf, parentOf, ago, byHand, canAdd, careful, easy, gains, onDrive, owners, places, size, type Docker, type Item } from './model'
+import { address, nameOf, parentOf, ago, byHand, byKind, canAdd, careful, easy, gains, onDrive, owners, places, size, type Item } from './model'
 
 const GB = 2 ** 30
 const item = (o: Partial<Item>): Item => ({
   id: Math.random().toString(), area: 'build', group: '.next', name: 'x', path: 'C:\\x', bytes: GB, safety: 'rebuild', clean: 'folder',
   note: '', command: null, lastActive: null, shared: false, unreadable: 0, ...o,
 })
-const docker: Docker = { state: 'ready', diskPath: 'D:\\docker.vhdx', diskBytes: 9, usedBytes: 1 }
 
 test('files shared with the pnpm store are not counted twice or added in bulk', () => {
   const shared = item({ shared: true, safety: 'download' })
@@ -23,11 +22,15 @@ test('only items Moult can clean are added, and data never in bulk', () => {
   expect([canAdd(item({})), canAdd(item({ clean: 'no' }))]).toEqual([true, false])
 })
 
-test('docker items belong to the drive with its virtual disk', () => {
+test('docker items are kept apart from every drive', () => {
   const list = [item({}), item({ area: 'docker', path: null })]
-  expect(onDrive(list, 'C:', docker).map((i) => i.area)).toEqual(['build'])
-  expect(onDrive(list, 'D:', docker).map((i) => i.area)).toEqual(['docker'])
-  expect(onDrive(list, 'C:', null)).toHaveLength(1)
+  expect(onDrive(list, 'C:').map((i) => i.area)).toEqual(['build'])
+  expect(onDrive(list, 'D:')).toHaveLength(0)
+})
+
+test('each label is added up once, largest first', () => {
+  const list = [item({ safety: 'keep' }), item({ safety: 'data', bytes: 5 * GB }), item({ safety: 'keep' }), item({ safety: 'download', shared: true })]
+  expect(byKind(list)).toEqual([{ kind: 'data', bytes: 5 * GB }, { kind: 'keep', bytes: 2 * GB }])
 })
 
 test('folders know what can go inside them', () => {

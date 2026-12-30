@@ -19,6 +19,8 @@ shows what is safe to delete and what it costs to get back.
   The first two need an administrator. The owner has used both on their PC.
 - **Network:** adds any server over SSH and shows its disks, folders, biggest files and known
   caches. View only. Tested on containers and, look-only, on the owner's Proxmox server. Not on macOS.
+- **Installer:** branded, shows `LICENSE.txt`, and installs it with the open source licences.
+- **Help page:** a guide, About, and every open source licence.
 - Next: cleaning on servers, if the owner wants it.
 - Private GitHub repository: garethcheyne/moult.
 
@@ -38,14 +40,19 @@ shows what is safe to delete and what it costs to get back.
 - `src-tauri/src/network.rs` keeps the servers in `devices.json`, beside `settings.json`.
 - `src-tauri/`: the window and its commands. Settings: `settings.json` in the app's
   config folder (`%APPDATA%\local.moult.desktop`).
-- `src/`: the React interface. `model.ts` holds the sums, `DriveView.tsx` the tree,
-  `Sunburst.tsx` the map, `Menu.tsx` the right-click menu.
+- `src-tauri/src/`: `main.rs` starts the app; the commands are in `cleaning.rs`, `folders.rs`,
+  `git.rs`, `windows.rs` and `network.rs`.
+- `src/`: the React interface. `App.tsx` is the frame, `scan.ts` runs scans, `model.ts` holds the
+  sums. One file per page in `pages/`, per dialog in `dialogs/`, shared pieces in `parts/`.
+- `LICENSE.txt`: Moult's own licence, drafted by an agent; the owner hasn't confirmed its terms.
+- `scripts/licences.mjs` writes `src/licences.json` and `THIRD-PARTY-LICENCES.txt`. Run it after
+  changing dependencies. `scripts/icon.py` builds `icon.ico`.
+- `design/installer/`: the installer artwork as HTML. The bitmaps are in `src-tauri/installer/`.
 - `design/mockup.html`: the original mockup, with an early idea of the SSH flow.
   Online copy: https://claude.ai/artifact/VUcrtMhxGWSLhMMrHatzAX
 - `design/network-mockup.html`: an early idea for the network page. Its numbers are made up.
 - `crates/moult-scan/src/repos.rs` compares repositories; `src-tauri/src/sync.rs` fetches and pushes.
-- `design/logo/`: the logo. The shell is hard to see at 16 px, so the taskbar needs a
-  simpler version.
+- `design/logo/`: the logo. `moult-small.svg`, without the shell, is used at 16 and 24 px.
 
 ## Commands
 
@@ -64,8 +71,8 @@ shows what is safe to delete and what it costs to get back.
 - Compacting: trim inside the disk, stop Docker Desktop, `wsl --shutdown`, compact, start
   Docker and the same containers again, whatever failed. WSL holds every disk until all of
   WSL stops, so other running Linux systems are named first. No administrator is needed.
-- Every list page uses `ListRow` in `ui.tsx`: tick box, label, size, action. Actions on what
-  is ticked sit in the bottom bar.
+- Every list is a sortable `Table` (`parts/Table.tsx`). What can't be ticked shows a lock, not a
+  greyed tick box. Actions on what is ticked sit in the bottom bar.
 - A repository is "in sync" only if the remote, asked at that moment (`ls-remote`), has every
   commit of every branch and tag, with no stash or uncommitted change. It is asked again just
   before removal. Files only Git ignores, such as `.env`, are named and must be ticked by hand.

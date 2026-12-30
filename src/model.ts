@@ -98,6 +98,7 @@ export const LABEL: Record<Safety, string> = {
 /** Sizes use 1024s and say GB, as Explorer does. */
 export function size(bytes: number): string {
   const gb = bytes / 2 ** 30
+  if (gb >= 1000) return `${(gb / 1024).toFixed(1)} TB`
   if (gb >= 100) return `${Math.round(gb)} GB`
   if (gb >= 0.95) return `${gb.toFixed(1)} GB`
   const mb = bytes / 2 ** 20
@@ -120,6 +121,14 @@ export const canAdd = (i: Item) => i.clean !== 'no'
 export const byHand = (i: Item) => i.area === 'docker' && i.safety === 'data' && !!i.command
 export const total = (items: Item[]) => items.reduce((n, i) => n + counted(i), 0)
 
+/** Bytes under each label, largest first. */
+export function byKind(items: Item[]): { kind: Safety; bytes: number }[] {
+  return [...Map.groupBy(items, (i) => i.safety)]
+    .map(([kind, list]) => ({ kind, bytes: total(list) }))
+    .filter((p) => p.bytes > 0)
+    .sort((a, b) => b.bytes - a.bytes)
+}
+
 /** Space freed on the drive, and space freed only inside Docker's virtual disk. */
 export function gains(items: Item[]) {
   return {
@@ -130,10 +139,8 @@ export function gains(items: Item[]) {
 
 const letter = (path: string | null | undefined) => path?.replace(/^\\\\\?\\/, '').slice(0, 2).toUpperCase()
 
-/** Docker items sit wherever its virtual disk is. */
-export function onDrive(items: Item[], drive: string, docker: Docker | null): Item[] {
-  return items.filter((i) => (i.area === 'docker' ? letter(docker?.diskPath) : letter(i.path)) === drive.toUpperCase())
-}
+/** Docker's items have no place of their own on a drive. */
+export const onDrive = (items: Item[], drive: string) => items.filter((i) => i.area !== 'docker' && letter(i.path) === drive.toUpperCase())
 
 function node(id: string, name: string, items: Item[], children: Node[]): Node {
   const by = new Map<Safety, number>()
@@ -169,6 +176,15 @@ const holds = (base: string, path: string) => path === base || path.startsWith(b
 export function address(text: string): { host: string; user?: string; port?: number } {
   const [, user, bare, port] = /^(?:ssh:\/\/)?(?:([^@\s]+)@)?(\[[^\]]+\]|[^:\s]+)(?::(\d+))?\/?$/.exec(text.trim()) ?? []
   return bare ? { host: bare, user, port: port ? Number(port) : undefined } : { host: text.trim() }
+}
+
+/** What some well-known files and folders are for. */
+export const ABOUT: Record<string, string> = {
+  'pagefile.sys': 'Windows uses it as extra memory',
+  'swapfile.sys': 'Windows uses it as extra memory',
+  'hiberfil.sys': 'Holds memory while the PC hibernates',
+  winsxs: 'Windows component store',
+  '$recycle.bin': 'Recycle Bin',
 }
 
 export type Places = ReturnType<typeof places>

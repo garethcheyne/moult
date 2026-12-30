@@ -1,13 +1,15 @@
 import { invoke } from '@tauri-apps/api/core'
-import { useCallback, useEffect, useState } from 'react'
-import { size, type Memory } from './model'
-import { Dialog, Key, ListRow } from './ui'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { size, type Kind, type Memory } from '../model'
+import { Named, Table, actionColumn, labelColumn, sizeColumn } from '../parts/Table'
+import { Dialog } from '../parts/ui'
 
 const SLIM = 4 * 2 ** 30
+type Row = { name: string; kind: Kind; bytes: number; notes: (string | false)[]; action: ReactNode }
 type Change = { title: string; text: string[]; button: string; command: string; args: object; done: string }
 
 /** Space Windows sets aside for itself, and the safe ways to shrink it. */
-export function WindowsView({ drive, version, emptyBin, busy }: { drive: string; version: number; emptyBin: () => void; busy: boolean }) {
+export function WindowsPage({ drive, version, emptyBin, busy }: { drive: string; version: number; emptyBin: () => void; busy: boolean }) {
   const [m, setMemory] = useState<Memory | null>(null)
   const [bin, setBin] = useState(0)
   const [change, setChange] = useState<Change | null>(null)
@@ -39,26 +41,36 @@ export function WindowsView({ drive, version, emptyBin, busy }: { drive: string;
       }
   const slimmed = m.sizing === 'slim'
   const waiting = slimmed && m.pageBytes > SLIM * 1.5
+  const rows: Row[] = [
+    {
+      name: 'Page file', kind: 'keep', bytes: m.pageBytes,
+      notes: [
+        'Extra memory on disk',
+        `holding ${size(m.pageUsed)} now, ${size(m.pagePeak)} at most since the PC started`,
+        waiting ? 'may shrink when you restart' : slimmed ? 'starts small, grows if needed' : m.sizing === 'custom' && 'you or an app chose this size, so change it in Windows',
+      ],
+      action: m.sizing === 'custom' ? null : slimmed
+        ? <button onClick={() => setChange(slim(false))}>Undo…</button>
+        : m.pageBytes > SLIM && <button onClick={() => setChange(slim(true))}>Shrink…</button>,
+    },
+    {
+      name: 'Hibernation file', kind: 'keep', bytes: m.hibernateBytes,
+      notes: [m.hibernateBytes ? 'Holds what’s in memory while the PC hibernates' : 'Hibernation is off'],
+      action: m.hibernateBytes ? <button onClick={() => setChange(sleep(false))}>Turn off…</button> : <button onClick={() => setChange(sleep(true))}>Turn on…</button>,
+    },
+    {
+      name: 'Recycle Bin', kind: 'data', bytes: bin, notes: [`What you’ve deleted from ${drive}`],
+      action: bin > 0 && <button disabled={busy} onClick={emptyBin}>Empty…</button>,
+    },
+  ]
   return (
     <div>
-      <div className="top"><h2>Set aside by Windows, {size(m.pageBytes + m.hibernateBytes + bin)}</h2><Key kinds={['data', 'keep']} /></div>
+      <h2>Set aside by Windows, {size(m.pageBytes + m.hibernateBytes + bin)}</h2>
       <p className="note group">Never delete these files by hand. The buttons here change the Windows setting behind each one, and Windows asks for an administrator.</p>
-      <section className="group">
-        <ListRow name="Page file" kind="keep" bytes={m.pageBytes}
-          facts={[
-            'extra memory on disk',
-            `holding ${size(m.pageUsed)} now, ${size(m.pagePeak)} at most since the PC started`,
-            waiting ? 'may shrink when you restart' : slimmed ? 'starts small, grows if needed' : m.sizing === 'custom' && 'you or an app chose this size, so change it in Windows',
-          ]}
-          action={m.sizing === 'custom' ? undefined : slimmed
-            ? <button onClick={() => setChange(slim(false))}>Undo…</button>
-            : m.pageBytes > SLIM && <button onClick={() => setChange(slim(true))}>Shrink…</button>} />
-        <ListRow name="Hibernation file" kind="keep" bytes={m.hibernateBytes}
-          facts={m.hibernateBytes ? ['holds what’s in memory while the PC hibernates'] : ['hibernation is off']}
-          action={m.hibernateBytes ? <button onClick={() => setChange(sleep(false))}>Turn off…</button> : <button onClick={() => setChange(sleep(true))}>Turn on…</button>} />
-        <ListRow name="Recycle Bin" kind="data" bytes={bin} facts={[`what you’ve deleted from ${drive}`]}
-          action={bin > 0 && <button disabled={busy} onClick={emptyBin}>Empty…</button>} />
-      </section>
+      <Table label="Set aside by Windows" rows={rows} id={(r) => r.name} columns={[
+        { title: 'Name', cell: (r) => <Named name={r.name} notes={r.notes} /> },
+        labelColumn<Row>((r) => r.kind), sizeColumn<Row>((r) => r.bytes), actionColumn<Row>((r) => r.action, 120),
+      ]} />
       {change && <Confirm {...change} onClose={() => { setChange(null); load() }} />}
     </div>
   )

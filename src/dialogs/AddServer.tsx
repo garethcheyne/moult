@@ -1,10 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useState, type FormEvent } from 'react'
-import { address, type Device, type HostKey } from './model'
-import { Dialog } from './ui'
+import { address, type Device, type HostKey } from '../model'
+import { Dialog } from '../parts/ui'
 
 /** Adds a server: its address, then its key to confirm, then one sign-in. */
-export function AddDevice({ onClose }: { onClose: (added?: Device) => void }) {
+export function AddServer({ onClose }: { onClose: (added?: Device) => void }) {
   const [form, setForm] = useState({ host: '', port: '22', user: '', name: '' })
   const [shown, setShown] = useState<HostKey | null>(null)
   const [way, setWay] = useState<'password' | 'keyFile'>('password')

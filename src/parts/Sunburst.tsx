@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { size, type Kind } from './model'
+import { size, type Kind } from '../model'
 
 const RADII = [128, 206, 262, 304]
 const TURN = Math.PI * 2

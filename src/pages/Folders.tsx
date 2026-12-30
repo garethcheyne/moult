@@ -1,23 +1,13 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { createPortal } from 'react-dom'
-import { LABEL, ago, canAdd, careful, nameOf, parentOf, places, same, size, type Entry, type Item, type Kind, type Places } from './model'
-import { Sunburst, ZOOM_MS, type Slice } from './Sunburst'
-import { AppTag, Key, ListRow, type Ctx } from './ui'
-
-/** What some well-known files and folders are for. */
-const ABOUT: Record<string, string> = {
-  'pagefile.sys': 'Windows uses it as extra memory',
-  'swapfile.sys': 'Windows uses it as extra memory',
-  'hiberfil.sys': 'Holds memory while the PC hibernates',
-  winsxs: 'Windows component store',
-  '$recycle.bin': 'Recycle Bin',
-}
+import { ABOUT, LABEL, ago, canAdd, nameOf, parentOf, places, same, size, type Entry, type Item, type Kind, type Places } from '../model'
+import { Sunburst, ZOOM_MS, type Slice } from '../parts/Sunburst'
+import { AppTag, Key, type Ctx } from '../parts/ui'
 
 type Props = { root: string; version: number; partial: boolean; used?: number; items: Item[]; start?: string } & Ctx
 
 /** The whole drive: a folder tree beside a map of the same folders. */
-export function DriveView({ root, version, partial, used, items, start = root, ...ctx }: Props) {
+export function FoldersPage({ root, version, partial, used, items, start = root, ...ctx }: Props) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => way(start, root))
   const [focus, setFocus] = useState(start)
   const [map, setMap] = useState<Entry | null>(null)
@@ -211,95 +201,4 @@ function Extra({ level, name, note, bytes, whole }: { level: number; name: strin
 function Share({ bytes, whole, kind }: { bytes: number; whole: number; kind: Kind }) {
   const pc = whole ? Math.min(100, (100 * bytes) / whole) : 0
   return <span className="share"><span className="gauge"><i style={{ width: `${pc}%`, background: `var(--${kind})` }} /></span><small className="dim">{pc >= 1 ? `${Math.round(pc)}%` : '<1%'}</small></span>
-}
-
-const gitProject = (path: string) => /([^\\]+)\\\.git\\/i.exec(path)?.[1]
-
-/** The largest single files on the drive. */
-export function FilesView({ drive, version, items, reveal, menu, apps, removeMany, busy, bar, noBin }: { drive: string; noBin: boolean; version: number; items: Item[] } & Ctx) {
-  const where = useMemo(() => places(items), [items])
-  const [files, setFiles] = useState<Entry[] | null>(null)
-  const [blocked, setBlocked] = useState<Record<string, string>>({})
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
-  const [query, setQuery] = useState('')
-  const last = useRef<string | null>(null)
-  useEffect(() => {
-    let live = true
-    void invoke<Entry[]>('biggest_files', { drive }).then(async (list) => {
-      const reasons = await invoke<(string | null)[]>('why_not', { paths: list.map((f) => f.path) })
-      if (!live) return
-      setBlocked(Object.fromEntries(list.flatMap((f, i) => (reasons[i] ? [[f.path, reasons[i]]] : []))))
-      setFiles(list)
-    })
-    return () => void (live = false)
-  }, [drive, version])
-  if (!files) return <p className="note">Reading files…</p>
-
-  const q = query.trim().toLowerCase()
-  const shown = files
-    .map((f) => {
-      const app = apps.of(f.path)
-      const why = blocked[f.path]
-      const found = where.kind(f.path)
-      // Inside a cache that rebuilds, a database is still only a cache.
-      const look = found === 'other' ? careful(f.path, app?.app) : undefined
-      return { ...f, app, why, look, kind: why ? 'keep' as const : look ? 'data' as const : found }
-    })
-    .filter((f) => `${f.path} ${f.app?.app ?? ''}`.toLowerCase().includes(q))
-  const free = shown.filter((f) => !f.why)
-  // Only what is on screen: a search must never hide something about to be deleted.
-  const chosen = free.filter((f) => picked.has(f.path))
-  const plain = free.filter((f) => f.kind !== 'data')
-  const all = plain.length > 0 && plain.every((f) => picked.has(f.path))
-  const bytes = chosen.reduce((n, f) => n + f.bytes, 0)
-  const pick = (path: string, on: boolean, range: boolean) => {
-    const from = range && last.current ? free.findIndex((f) => f.path === last.current) : -1
-    const to = free.findIndex((f) => f.path === path)
-    const paths = from < 0 ? [path] : free.slice(Math.min(from, to), Math.max(from, to) + 1).map((f) => f.path)
-    last.current = path
-    setPicked((old) => {
-      const next = new Set(old)
-      for (const p of paths) on ? next.add(p) : next.delete(p)
-      return next
-    })
-  }
-  const remove = (forGood: boolean) => removeMany(chosen.map(({ path, name, bytes }) => ({ path, name, bytes, folder: false })), forGood)
-  return (
-    <div>
-      <div className="top">
-        <h2>The {files.length} biggest files, {size(files.reduce((n, f) => n + f.bytes, 0))}</h2>
-        <input type="search" aria-label="Search files" placeholder="Search names, folders or apps" value={query} onChange={(e) => setQuery(e.target.value)} />
-      </div>
-      <div className="picker">
-        <label className="check">
-          <input type="checkbox" checked={all} disabled={!plain.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !all }}
-            onChange={() => setPicked(all ? new Set() : new Set([...picked, ...plain.map((f) => f.path)]))} />
-          Select all {plain.length} ordinary files, {size(plain.reduce((n, f) => n + f.bytes, 0))}
-        </label>
-        <Key kinds={['other', 'rebuild', 'download', 'data', 'keep']} />
-      </div>
-      {shown.map((f) => {
-        const project = gitProject(f.path)
-        return (
-          <ListRow key={f.path} name={f.name} kind={f.kind} bytes={f.bytes}
-            tags={<>{f.app && <AppTag app={f.app} />}{project && <small className="app">Git history of {project}</small>}</>}
-            facts={[f.why ?? f.look, ABOUT[f.name.toLowerCase()], parentOf(f.path), f.modified > 0 && `changed ${ago(f.modified)}`]}
-            check={{ on: picked.has(f.path), locked: !!f.why, set: (on, range) => pick(f.path, on, range) }}
-            action={<button aria-label={`Show ${f.name} in Explorer`} onClick={() => reveal(f.path)}>Show</button>}
-            onMenu={(e) => menu(e, { path: f.path, name: f.name, bytes: f.bytes, folder: false })} />
-        )
-      })}
-      {!shown.length && <p className="note group">No files match. Clear the search.</p>}
-      {bar && createPortal(chosen.length ? (
-        <>
-          <span><span className="num">{size(bytes)}</span> selected, {chosen.length} file{chosen.length === 1 ? '' : 's'}</span>
-          <span className="act">
-            <button className="plain" onClick={() => setPicked(new Set())}>Clear</button>
-            {!noBin && <button disabled={busy} onClick={() => remove(false)}>Move to Recycle Bin…</button>}
-            <button className="go" disabled={busy} onClick={() => remove(true)}>Delete for good…</button>
-          </span>
-        </>
-      ) : <span>{free.length ? 'Tick the files you want to remove. Hold Shift to tick a range.' : 'Nothing here can be removed with Moult.'}</span>, bar)}
-    </div>
-  )
 }

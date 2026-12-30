@@ -1,9 +1,11 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { HostIcon } from './HostIcon'
-import { ago, places, size, total, type Item, type Kind, type Repo } from './model'
-import { Dialog, ListRow, type Ctx } from './ui'
+import { HostIcon } from '../parts/HostIcon'
+import { ago, places, size, total, type Item, type Kind, type Repo } from '../model'
+import { PushMany } from '../dialogs/Push'
+import { Named, Table, actionColumn, sizeColumn, type Column } from '../parts/Table'
+import { Dot, type Ctx } from '../parts/ui'
 
 /** Compares the repositories once the page is first opened, and keeps the answers. */
 export function useRepos(open: boolean, roots: string[], fail: (e: string) => void) {
@@ -37,7 +39,7 @@ export function useRepos(open: boolean, roots: string[], fail: (e: string) => vo
   return { repos, setRepos, checking, check }
 }
 
-type Props = ReturnType<typeof useRepos> & { version: number; roots: string[]; items: Item[] } & Ctx
+type Props = Omit<ReturnType<typeof useRepos>, 'check'> & { version: number; roots: string[]; items: Item[] } & Ctx
 type Section = { title: string; about: string; kind: Kind; states: Repo['state'][] }
 const SECTIONS: Section[] = [
   { title: 'In sync, safe to remove', about: 'The remote has every commit, and nothing else is here. Clone again to get it back.', kind: 'download', states: ['synced'] },
@@ -48,7 +50,7 @@ const SECTIONS: Section[] = [
 ]
 const FIRST = 8
 
-export function GitView({ repos, setRepos, checking, check, version, roots, items, menu, removeMany, clean, busy, bar }: Props) {
+export function GitPage({ repos, setRepos, checking, version, roots, items, menu, removeMany, clean, busy, bar }: Props) {
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')
@@ -98,6 +100,23 @@ export function GitView({ repos, setRepos, checking, check, version, roots, item
     setFetching('')
   }
   const remove = (forGood: boolean) => removeMany(removable.map((r) => ({ path: r.path, name: r.name, bytes: r.bytes, folder: true, repo: r.reasons })), forGood)
+  type Row = (typeof shown)[number]
+  const name: Column<Row> = {
+    title: 'Name', sort: (r) => r.name.toLowerCase(),
+    cell: (r) => <Named name={r.name} notes={[...r.reasons, total(r.build) >= 2 ** 20 && `${size(total(r.build))} of build files can go`]} />,
+  }
+  const branch: Column<Row> = { title: 'Branch', width: 150, extra: true, sort: (r) => r.branch ?? '', cell: (r) => r.branch }
+  const last: Column<Row> = { title: 'Last commit', width: 128, sort: (r) => r.lastCommit ?? 0, cell: (r) => (r.lastCommit !== null ? ago(r.lastCommit) : '') }
+  // The scan keeps no size for folders under 1 MB, and has none until it gets there.
+  const bytes: Column<Row> = { ...sizeColumn<Row>((r) => r.bytes), cell: (r) => <span className="num">{r.bytes ? size(r.bytes) : version ? 'under 1 MB' : '–'}</span> }
+  // Only repositories that moved on have a third button.
+  const actions = (wide: boolean) => actionColumn<Row>((r) => (
+    <span className="act">
+      {r.state === 'moved' && <button disabled={!!fetching} onClick={() => void fetchOne(r)}>{fetching === r.path ? 'Fetching…' : 'Fetch'}</button>}
+      {r.web && <button aria-label={`Open ${r.name} on ${r.host}`} title={r.web} onClick={() => void open(r.path, 'open_remote')}><HostIcon host={r.host} />{r.host === 'Azure DevOps' ? 'DevOps' : r.host && !r.host.includes('.') ? r.host : 'Remote'}</button>}
+      <button aria-label={`Open the folder of ${r.name}`} title={r.path} onClick={() => void open(r.path, 'open_folder')}>Folder</button>
+    </span>
+  ), wide ? 306 : 216)
   const git = repos.filter((r) => r.state !== 'notGit').length
   return (
     <div>
@@ -105,10 +124,7 @@ export function GitView({ repos, setRepos, checking, check, version, roots, item
         <h2>{git.toLocaleString()} repositories, {(repos.length - git).toLocaleString()} folders not in Git</h2>
         <input type="search" aria-label="Search repositories" placeholder="Search names, hosts or reasons" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
-      <div className="picker">
-        <span className="dim" role="status">{checking ? `Asking each remote, ${repos.length} done…` : 'Compared with the live remotes. Each one is asked again before it’s removed.'}</span>
-        <button disabled={checking} onClick={() => void check()}>Compare again</button>
-      </div>
+      <p className="dim">Each repository is asked again before it’s removed.</p>
       {error && <p className="note warn" role="alert">{error}</p>}
       {SECTIONS.map((s) => {
         const list = shown.filter((r) => s.states.includes(r.state))
@@ -116,22 +132,12 @@ export function GitView({ repos, setRepos, checking, check, version, roots, item
         return list.length > 0 && (
           <section className="group" key={s.title}>
             <header>
-              <div><h2>{s.title} <span className="dim">{list.length}{sum(list) > 0 && `, ${size(sum(list))}`}</span></h2><p className="dim">{s.about}</p></div>
+              <div><h2><Dot kind={s.kind} />{s.title} <span className="dim">{list.length}{sum(list) > 0 && ` · ${size(sum(list))}`}</span></h2><p className="dim">{s.about}</p></div>
               <button onClick={() => pick(list.filter((r) => r.loose === null).map((r) => r.path), !every)}>{every ? 'Unselect all' : `Select all ${list.length}`}</button>
             </header>
-            <Folded key={q} count={list.length}>{(n) => list.slice(0, n).map((r) => (
-              <ListRow key={r.path} wide name={r.name} kind={s.kind} bytes={r.bytes}
-                facts={[...r.reasons, r.build.length > 0 && `${size(total(r.build))} of build files can go`, r.branch && `on ${r.branch}`, r.lastCommit !== null && `last commit ${ago(r.lastCommit)}`]}
-                check={{ locked: r.loose !== null, on: picked.has(r.path), set: (on) => pick([r.path], on) }}
-                onMenu={(e) => r.loose === null && menu(e, { path: r.path, name: r.name, bytes: r.bytes, folder: true })}
-                action={
-                  <span className="act">
-                    {r.state === 'moved' && <button disabled={!!fetching} onClick={() => void fetchOne(r)}>{fetching === r.path ? 'Fetching…' : 'Fetch'}</button>}
-                    {r.web && <button aria-label={`Open ${r.name} on ${r.host}`} title={r.web} onClick={() => void open(r.path, 'open_remote')}><HostIcon host={r.host} />{r.host === 'Azure DevOps' ? 'DevOps' : r.host && !r.host.includes('.') ? r.host : 'Remote'}</button>}
-                    <button aria-label={`Open the folder of ${r.name}`} title={r.path} onClick={() => void open(r.path, 'open_folder')}>Folder</button>
-                  </span>
-                } />
-            ))}</Folded>
+            <Table key={q} label={s.title} rows={list} id={(r) => r.path} first={FIRST} columns={s.states[0] === 'notGit' ? [name, bytes, actions(false)] : [name, branch, last, bytes, actions(s.states.includes('moved'))]}
+              check={{ name: (r) => r.name, on: (r) => picked.has(r.path), locked: (r) => (r.loose !== null ? 'Loose files. Open the folder to sort them out' : undefined), set: (rows, on) => pick(rows.map((r) => r.path), on) }}
+              onMenu={(e, r) => { if (r.loose === null) menu(e, { path: r.path, name: r.name, bytes: r.bytes, folder: true }) }} />
           </section>
         )
       })}
@@ -143,85 +149,14 @@ export function GitView({ repos, setRepos, checking, check, version, roots, item
             : 'Tick some, or use these buttons for everything shown.'}</span>
           <span className="act">
             {chosen.length > 0 && <button className="plain" onClick={() => setPicked(new Set())}>Clear</button>}
-            <button disabled={checking || !pushable.length} onClick={() => setPushing(pushable)}>Push {all}{pushable.length}…</button>
-            <button disabled={busy || !build.length} onClick={() => clean(build)}>Remove {all}build files, {size(total(build))}…</button>
+            <button disabled={checking || !pushable.length} onClick={() => setPushing(pushable)}>Push {all}{pushable.length || ''}…</button>
+            <button disabled={busy || !build.length} onClick={() => clean(build)}>Remove {all}build files{build.length > 0 && `, ${size(total(build))}`}…</button>
             <button className="go" disabled={busy || checking || !removable.length} title="Only repositories whose commits are all on the remote" onClick={() => remove(false)}>
-              Remove {all}{removable.length} {chosen.length ? 'from this PC' : 'in sync'}…
+              Remove {all}{removable.length || ''} {chosen.length ? 'from this PC' : 'in sync'}…
             </button>
           </span>
         </>, bar)}
       {pushing && <PushMany repos={pushing} onClose={() => setPushing(null)} onDone={(now) => setRepos((l) => l.map((r) => (r.path === now.path ? { ...now, name: r.name } : r)))} />}
     </div>
-  )
-}
-
-function Folded({ count, children }: { count: number; children: (n: number) => ReactNode }) {
-  const [all, setAll] = useState(false)
-  return (
-    <>
-      {children(all ? count : FIRST)}
-      {count > FIRST && <button className="plain more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${count - FIRST} more`}</button>}
-    </>
-  )
-}
-
-/** Says which branches go where, then pushes them one repository at a time. */
-function PushMany({ repos, onClose, onDone }: { repos: Repo[]; onClose: () => void; onDone: (r: Repo) => void }) {
-  const [step, setStep] = useState<'ask' | 'busy' | 'done'>('ask')
-  const [pushed, setPushed] = useState(0)
-  const [failed, setFailed] = useState<{ name: string; why: string }[]>([])
-  const stop = useRef(false)
-  // Fixed when the dialog opens, so what you confirm is what gets pushed.
-  const [list] = useState(repos)
-  const go = async () => {
-    setStep('busy')
-    for (const r of list) {
-      if (stop.current) break
-      try {
-        onDone(await invoke<Repo>('push_repo', { path: r.path, branches: r.push.map((p) => p.branch) }))
-        setPushed((n) => n + 1)
-      } catch (e) {
-        setFailed((f) => [...f, { name: r.name, why: String(e) }])
-      }
-    }
-    setStep('done')
-  }
-  const count = (n: number) => `${n} repositor${n === 1 ? 'y' : 'ies'}`
-  if (step !== 'ask') {
-    const busy = step === 'busy'
-    const done = pushed + failed.length
-    return (
-      <Dialog title={busy ? 'Pushing…' : `Pushed ${count(pushed)}`} locked={busy} onClose={onClose}>
-        {busy && <progress max={list.length} value={done} aria-label="Finished" />}
-        <p role="status">{done} of {list.length} finished{!busy && done < list.length && '. You stopped before the rest'}</p>
-        {failed.length > 0 && (
-          <>
-            <b>Not pushed</b>
-            <div className="list" tabIndex={0}>{failed.map((f) => <div className="row one" key={f.name}><div><b>{f.name}</b><span className="meta">{f.why}</span></div></div>)}</div>
-          </>
-        )}
-        <div className="act">{busy ? <button onClick={() => (stop.current = true)}>Stop after this one</button> : <button className="go" onClick={onClose}>Close</button>}</div>
-      </Dialog>
-    )
-  }
-  return (
-    <Dialog title={`Push ${count(list.length)}?`} onClose={onClose}>
-      <div className="list" tabIndex={0}>
-        {list.map((r) => (
-          <div className="row two" key={r.path}>
-            <div>
-              <b>{r.name}</b>
-              {r.push.map((p) => <span className="meta" key={p.branch}>{p.commits} commit{p.commits === 1 ? '' : 's'}: {p.branch} to {p.remote}/{p.to}{p.new && ', a new branch there'}</span>)}
-            </div>
-            <HostIcon host={r.host} />
-          </div>
-        ))}
-      </div>
-      <p className="note">Other people may see these commits, and a push can start builds or releases. Uncommitted changes stay here. Moult never forces a push: if the remote has newer commits, that one is left alone.</p>
-      <div className="act">
-        <button className="plain" onClick={onClose}>Cancel</button>
-        <button className="go" onClick={go}>Push</button>
-      </div>
-    </Dialog>
   )
 }

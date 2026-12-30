@@ -1,0 +1,109 @@
+import { getVersion } from '@tauri-apps/api/app'
+import { useEffect, useState, type ReactNode } from 'react'
+import { LABEL, type Safety } from '../model'
+import { Label } from '../parts/ui'
+import { Named, Table } from '../parts/Table'
+
+export type HelpTab = 'guide' | 'about' | 'licences'
+export const HELP_TABS: [HelpTab, string][] = [['guide', 'Guide'], ['about', 'About'], ['licences', 'Open source licences']]
+
+export function HelpPage({ tab }: { tab: HelpTab }) {
+  return tab === 'guide' ? <Guide /> : tab === 'about' ? <About /> : <Licences />
+}
+
+const MEANING: Record<Safety, string> = {
+  rebuild: 'The next build or run makes it again, without a download.',
+  download: 'It comes back when it’s needed, but has to be downloaded.',
+  data: 'It may hold something you can’t get back. Moult never picks these for you.',
+  keep: 'Something is using it, or it isn’t yours to delete.',
+  compact: 'Empty space inside Docker’s virtual disk. Compacting gives it back to Windows.',
+}
+
+const TOPICS: [string, ReactNode][] = [
+  ['Free up space quickly', <ol key="a">
+    <li>Open a drive and choose <b>Dev caches</b>.</li>
+    <li>Choose <b>Select everything that rebuilds</b> at the bottom, or tick what you want.</li>
+    <li>Choose <b>Review and clean</b>, check the list, then delete.</li>
+  </ol>],
+  ['Folders and biggest files', <>
+    <p>Click a folder in the tree or on the map to go into it. Right-click anything to open it, copy its path or delete it.</p>
+    <p>In Biggest files, tick the ones you don’t need. Hold Shift to tick a range, and click a column heading to sort.</p>
+  </>],
+  ['Recycle Bin or delete for good', <>
+    <p>Moving to the Recycle Bin can be undone, but the space isn’t free until the bin is emptied. Deleting for good can’t be undone.</p>
+    <p>Cleaning caches and build files always deletes for good. USB drives have no Recycle Bin, and network drives are view only.</p>
+  </>],
+  ['What Moult won’t delete', <p>Windows, installed programs, your main profile folders, Docker’s own files, the inside of a Git repository, SSH keys and saved sign-ins. Each item is checked again just before it goes, and skipped if it changed.</p>],
+  ['Git', <>
+    <p>Moult asks each repository’s remote what it has. A repository is <b>in sync</b> only if every commit, branch and tag is there, and nothing is uncommitted or stashed.</p>
+    <p>Files that Git ignores, such as <code>.env</code>, are never on the remote. Repositories with those are listed apart, so you can save them first. Pushing never forces, and never commits anything for you.</p>
+  </>],
+  ['Docker', <p>Removing images or build cache frees space inside Docker’s virtual disk, not in Windows. Remove what you don’t need, then <b>Compact</b> once. Docker stops while that runs, and Moult starts it and your containers again afterwards.</p>],
+  ['Servers', <>
+    <p>Add any server you can reach over SSH. You sign in once with a password or key file, which isn’t saved. Moult then adds a key of its own to that account and uses that.</p>
+    <p>The key can do whatever that account can do, so use an account you’re happy with. Moult itself only looks. Removing the server from Moult takes the key off again.</p>
+  </>],
+  ['Why the numbers may differ from Explorer', <p>Moult counts the space files take up on the disk. Files with several names count once, and online-only OneDrive files count as nothing. Folders that Windows keeps closed appear as “Protected by Windows”.</p>],
+]
+
+function Guide() {
+  return (
+    <div className="help">
+      <h2>What the labels mean</h2>
+      <dl>
+        {(Object.keys(LABEL) as Safety[]).map((k) => <div key={k}><dt><Label kind={k} /></dt><dd>{MEANING[k]}</dd></div>)}
+      </dl>
+      <h2 className="group">How to</h2>
+      {TOPICS.map(([title, text], i) => <details key={title} open={i === 0}><summary>{title}</summary><div>{text}</div></details>)}
+    </div>
+  )
+}
+
+function About() {
+  const [version, setVersion] = useState('')
+  useEffect(() => void getVersion().then(setVersion, () => {}), [])
+  return (
+    <div className="help">
+      <h2>Moult {version}</h2>
+      <p>Shows what is using your disk space, what is safe to remove, and what it costs to get back.</p>
+      <h2 className="group">Your privacy</h2>
+      <p>Moult has no account, no tracking and no server of its own. It goes online only to ask your Git remotes what they have, to push when you say so, and to reach servers you add. The tools it runs to clean up may go online themselves.</p>
+      <p>Your settings are in <code>%APPDATA%\local.moult.desktop</code>. Keys for servers are kept there too, encrypted for your Windows account.</p>
+      <h2 className="group">Licence</h2>
+      <p>© 2026 Gareth Cheyne. All rights reserved. You may use Moult on computers you own or look after.</p>
+      <p>It comes without any warranty, so check what you delete and keep backups. The full licence is in LICENSE.txt, where Moult is installed.</p>
+      <p>It’s built with open source software. Those parts keep their own licences, listed under Open source licences.</p>
+    </div>
+  )
+}
+
+type Part = { name: string; version: string; licence: string; texts: number[] }
+
+function Licences() {
+  const [list, setList] = useState<{ parts: Part[]; texts: string[] } | null>(null)
+  const [query, setQuery] = useState('')
+  // Large, so it's only loaded when someone looks.
+  useEffect(() => void import('../licences.json').then((m) => setList(m.default)), [])
+  if (!list) return <p className="note">Opening the list…</p>
+  const q = query.trim().toLowerCase()
+  const shown = list.parts.filter((p) => `${p.name} ${p.licence}`.toLowerCase().includes(q))
+  return (
+    <div>
+      <div className="top">
+        <h2>{list.parts.length} open source parts</h2>
+        <input type="search" aria-label="Search parts" placeholder="Search names or licences" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      <Table label="Open source parts" rows={shown} id={(p) => `${p.name} ${p.version}`} columns={[
+        {
+          title: 'Name', sort: (p) => p.name.toLowerCase(),
+          cell: (p) => p.texts.length
+            ? <details className="licence"><summary>{p.name}</summary>{p.texts.map((t) => <pre key={t}>{list.texts[t]}</pre>)}</details>
+            : <Named name={p.name} notes={['It names its licence but includes no copy of it']} />,
+        },
+        { title: 'Version', width: 130, cell: (p) => p.version },
+        { title: 'Licence', width: 260, sort: (p) => p.licence, cell: (p) => p.licence },
+      ]} />
+      {!shown.length && <p className="note">Nothing matches. Clear the search.</p>}
+    </div>
+  )
+}

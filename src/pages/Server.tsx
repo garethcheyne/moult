@@ -1,9 +1,10 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
-import { ago, owners, parentOf, size, type Device, type Disk, type Entry, type Item, type Look } from './model'
-import { DriveView } from './DriveView'
-import { Menu, menuAt, type MenuAt } from './Menu'
-import { Dialog, Key, ListRow, type Ctx } from './ui'
+import { ago, owners, parentOf, size, type Device, type Disk, type Entry, type Item, type Look } from '../model'
+import { FoldersPage } from './Folders'
+import { Menu, menuAt, type MenuAt } from '../parts/Menu'
+import { Named, Table, actionColumn, labelColumn, sizeColumn, type Column } from '../parts/Table'
+import { Dialog, Full, Header, type Ctx } from '../parts/ui'
 
 type Tab = 'overview' | 'folders' | 'files'
 const TABS: [Tab, string][] = [['overview', 'Overview'], ['folders', 'Folders'], ['files', 'Biggest files']]
@@ -13,7 +14,7 @@ const NO_APPS = owners([])
 const NONE: ReadonlySet<string> = new Set()
 
 /** One server. Everything here only looks. */
-export function NetworkView({ device, ctx, onRemoved }: { device: Device; ctx: Ctx; onRemoved: () => void }) {
+export function ServerPage({ device, ctx, onRemoved }: { device: Device; ctx: Ctx; onRemoved: () => void }) {
   const [look, setLook] = useState<Look | null>(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('overview')
@@ -86,19 +87,12 @@ export function NetworkView({ device, ctx, onRemoved }: { device: Device; ctx: C
   return (
     <>
       <main>
-        <div className="top">
-          <div>
-            <h1>{device.name}</h1>
-            <p className="dim">{look ? `${look.system} · ${device.user} at ${device.host}` : error ? 'Not connected' : `Connecting to ${device.host}…`}</p>
-          </div>
-          <div className="top">
-            <small className="dim" role="status">{reading ? `Reading ${reading[0]}${reading[1].files ? `, ${reading[1].files.toLocaleString()} files` : ''}` : said}</small>
-            {reading ? <button onClick={() => invoke('cancel_device')}>Stop</button> : <button disabled={!look && !error} onClick={() => (look && at ? measure(at) : open())}>{look ? 'Scan again' : 'Try again'}</button>}
-            <div className="tabs">
-              {TABS.map(([k, t]) => <button key={k} aria-pressed={tab === k} disabled={!look} onClick={() => { setStart(undefined); setTab(k) }}>{t}</button>)}
-            </div>
-          </div>
-        </div>
+        <Header title={device.name} tabs={TABS} tab={tab} disabled={!look} onTab={(t) => { setStart(undefined); setTab(t) }}
+          about={look ? `${look.system} · ${device.user} at ${device.host}` : error ? 'Not connected' : `Connecting to ${device.host}…`}
+          status={reading ? `Reading ${reading[0]}${reading[1].files ? `, ${reading[1].files.toLocaleString()} files` : ''}` : said}
+          action={reading
+            ? <button onClick={() => invoke('cancel_device')}>Stop</button>
+            : <button disabled={!look && !error} onClick={() => (look && at ? measure(at) : open())}>{look ? 'Scan again' : 'Try again'}</button>} />
         {error && <p className="note" role="alert">{error}</p>}
         {look && tab === 'overview' && <Overview look={look} user={device.user} disks={disks} measure={(d) => { setAt(d); void measure(d) }} show={show} />}
         {look && disk && tab !== 'overview' && (
@@ -115,7 +109,7 @@ export function NetworkView({ device, ctx, onRemoved }: { device: Device; ctx: C
                 ? <p className="dim">Reading {at}…</p>
                 : <p className="note">{at} hasn’t been measured. <button onClick={() => measure(at)}>Measure it</button></p>
               : tab === 'folders'
-                ? <DriveView key={`${place}|${start}`} root={at} start={start} version={now.version} partial={now.state !== 'done'} used={disk.used} items={now.items} {...mine} />
+                ? <FoldersPage key={`${place}|${start}`} root={at} start={start} version={now.version} partial={now.state !== 'done'} used={disk.used} items={now.items} {...mine} />
                 : <Files place={place} version={now.version} copy={copy} onMenu={mine.menu} />}
           </>
         )}
@@ -138,37 +132,38 @@ function Overview({ look, user, disks, measure, show }: {
   const all = [...look.docker.map((item) => ({ item, disk: '' })), ...found].sort((a, b) => b.item.bytes - a.item.bytes)
   const can = all.filter(({ item }) => item.safety !== 'keep')
   const keep = all.filter(({ item }) => item.safety === 'keep')
-  const row = ({ item: i, disk }: { item: Item; disk: string }) => (
-    <ListRow key={i.id} name={i.name} kind={i.safety} bytes={i.bytes} facts={[i.path ? null : i.group, i.note, i.path]}
-      action={i.path && <button aria-label={`Show ${i.name} in Folders`} onClick={() => show(i.path, disk)}>Show</button>} />
-  )
+  type Row = (typeof all)[number]
+  const columns: Column<Row>[] = [
+    { title: 'Name', sort: ({ item: i }) => i.name.toLowerCase(), cell: ({ item: i }) => <Named name={i.name} notes={[i.path ? null : i.group, i.note]} path={i.path} /> },
+    labelColumn(({ item }) => item.safety),
+    sizeColumn(({ item }) => item.bytes),
+    actionColumn(({ item: i, disk }) => i.path && <button aria-label={`Show ${i.name} in Folders`} onClick={() => show(i.path, disk)}>Show</button>),
+  ]
+  const table = (label: string, rows: Row[]) => <Table label={label} rows={rows} id={({ item }) => item.id} columns={columns} />
   const reading = Object.values(disks).some((m) => m.state === 'reading')
   return (
     <div>
       <h2>Disks</h2>
-      {look.disks.map((d) => <DiskRow key={d.path} disk={d} state={disks[d.path]?.state} measure={() => measure(d.path)} show={() => show(null, d.path)} />)}
+      <Table label="Disks" rows={look.disks} id={(d) => d.path} columns={[
+        { title: 'Disk', cell: (d) => <span className="name">{d.path}</span>, sort: (d) => d.path },
+        { title: 'Full', width: 220, sort: (d) => d.used / d.total, cell: (d) => <Full used={d.used} total={d.total} /> },
+        { ...sizeColumn<Disk>((d) => d.used), title: 'Used' },
+        { ...sizeColumn<Disk>((d) => d.free), title: 'Free' },
+        actionColumn<Disk>((d) => {
+          const state = disks[d.path]?.state
+          return state === 'reading' ? <button disabled>Reading…</button>
+            : state === 'done' || state === 'stopped' ? <button onClick={() => show(null, d.path)}>Folders</button>
+              : <button onClick={() => measure(d.path)}>Measure</button>
+        }, 116),
+      ]} />
       {look.network.length > 0 && <p className="dim">Not measured, because they’re on another server: {look.network.join(', ')}</p>}
       {!look.admin && <p className="note group">{user} isn’t an administrator here, so folders it can’t open are missing from the sizes.</p>}
       <section className="group">
-        <header><h2>Worth a look</h2><Key kinds={['rebuild', 'download', 'data', 'keep']} /></header>
-        {can.map(row)}
+        <header><h2>Worth a look</h2></header>
+        {can.length > 0 && table('Worth a look', can)}
         {!can.length && <p className="note">{reading ? 'Looking for caches and logs…' : 'No known caches or logs on the disks measured so far. Folders shows everything else.'}</p>}
       </section>
-      {keep.length > 0 && <section className="group"><header><h2>Leave alone</h2></header>{keep.map(row)}</section>}
-    </div>
-  )
-}
-
-function DiskRow({ disk: d, state, measure, show }: { disk: Disk; state?: Measured['state']; measure: () => void; show: () => void }) {
-  return (
-    <div className="row disk">
-      <div>
-        <b>{d.path}</b>
-        <span className="gauge"><i style={{ width: `${d.total ? Math.min(100, (100 * d.used) / d.total) : 0}%` }} /></span>
-        <span className="meta">{size(d.free)} free of {size(d.total)}</span>
-      </div>
-      <span className="num">{size(d.used)}</span>
-      {state === 'reading' ? <button disabled>Reading…</button> : state === 'done' || state === 'stopped' ? <button onClick={show}>Folders</button> : <button onClick={measure}>Measure</button>}
+      {keep.length > 0 && <section className="group"><header><h2>Leave alone</h2></header>{table('Leave alone', keep)}</section>}
     </div>
   )
 }
@@ -190,11 +185,12 @@ function Files({ place, version, copy, onMenu }: { place: string; version: numbe
         <h2>The {files.length} biggest files, {size(files.reduce((n, f) => n + f.bytes, 0))}</h2>
         <input type="search" aria-label="Search files" placeholder="Search names or folders" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
-      {shown.map((f) => (
-        <ListRow key={f.path} name={f.name} kind="other" bytes={f.bytes} facts={[parentOf(f.path), f.modified > 0 && `changed ${ago(f.modified)}`]}
-          action={<button aria-label={`Copy the path of ${f.name}`} onClick={() => copy(f.path)}>Copy path</button>}
-          onMenu={(e) => onMenu(e, { path: f.path, name: f.name, bytes: f.bytes, folder: false })} />
-      ))}
+      <Table label="Biggest files" rows={shown} id={(f) => f.path} onMenu={(e, f) => onMenu(e, { path: f.path, name: f.name, bytes: f.bytes, folder: false })} columns={[
+        { title: 'Name', sort: (f) => f.name.toLowerCase(), cell: (f) => <Named name={f.name} path={parentOf(f.path)} /> },
+        { title: 'Changed', width: 128, extra: true, sort: (f) => f.modified, cell: (f) => (f.modified ? ago(f.modified) : '') },
+        sizeColumn<Entry>((f) => f.bytes),
+        actionColumn<Entry>((f) => <button aria-label={`Copy the path of ${f.name}`} onClick={() => copy(f.path)}>Copy path</button>, 122),
+      ]} />
       {!shown.length && <p className="note group">{files.length ? 'No files match. Clear the search.' : 'No large files here.'}</p>}
     </div>
   )

@@ -6,6 +6,9 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+### Improved
+- The name and the line under it are better spaced, and the menu lines up.
+
 ## [2026.12.30.2]
 
 ### New

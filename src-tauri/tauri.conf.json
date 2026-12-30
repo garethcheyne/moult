@@ -39,7 +39,8 @@
     "targets": [
       "nsis"
     ],
-    "publisher": "Moult",
+    "publisher": "err403.com",
+    "license": "MIT",
     "shortDescription": "Disk space for developers",
     "icon": [
       "icons/32x32.png",
@@ -59,7 +60,7 @@
         ]
       }
     },
-    "copyright": "Copyright © 2026 Gareth Cheyne",
+    "copyright": "Copyright © 2026 err403.com",
     "longDescription": "Shows what is using your disk space, what is safe to remove, and what it costs to get back.",
     "licenseFile": "../LICENSE.txt",
     "resources": {

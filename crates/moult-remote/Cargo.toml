@@ -3,6 +3,7 @@ name = "moult-remote"
 description = "Signs in to servers over SSH and measures their disks. Changes nothing there except its own key"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]

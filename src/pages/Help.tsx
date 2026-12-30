@@ -70,9 +70,9 @@ function About() {
       <p>Moult has no account, no tracking and no server of its own. It goes online only to ask your Git remotes what they have, to push when you say so, and to reach servers you add. The tools it runs to clean up may go online themselves.</p>
       <p>Your settings are in <code>%APPDATA%\local.moult.desktop</code>. Keys for servers are kept there too, encrypted for your Windows account.</p>
       <h2 className="group">Licence</h2>
-      <p>© 2026 Gareth Cheyne. All rights reserved. You may use Moult on computers you own or look after.</p>
+      <p>© 2026 err403.com. Moult is open source under the MIT licence: you may use, change and share it, as long as you keep the licence with it.</p>
       <p>It comes without any warranty, so check what you delete and keep backups. The full licence is in LICENSE.txt, where Moult is installed.</p>
-      <p>It’s built with open source software. Those parts keep their own licences, listed under Open source licences.</p>
+      <p>It’s built with other open source software. Those parts keep their own licences, listed under Open source licences.</p>
     </div>
   )
 }

@@ -1,29 +1,21 @@
-MOULT LICENCE
+MIT License
 
-Copyright (c) 2026 Gareth Cheyne. All rights reserved.
+Copyright (c) 2026 err403.com
 
-1. What you may do
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-You may install and use Moult on computers you own or look after.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-2. What you may not do
-
-Without written permission from the copyright holder, you may not sell, rent,
-publish or pass on Moult, or changed versions of it.
-
-3. Moult deletes files
-
-Moult can delete files for good when you tell it to. Check each list before you
-confirm, and keep backups of anything you can't replace.
-
-4. No warranty
-
-Moult is provided as it is, without any warranty. As far as the law allows, the
-copyright holder isn't liable for lost data or any other loss from using it.
-Nothing here takes away rights the law gives you that can't be given up.
-
-5. Open source parts
-
-Moult is built with open source software. Each part keeps its own licence, and
-nothing here limits the rights those licences give you. They are listed in
-THIRD-PARTY-LICENCES.txt, beside this file, and in Moult under Help.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

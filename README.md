@@ -67,7 +67,7 @@ You need Windows, [Rust](https://rustup.rs), Node.js, pnpm and the
 ```sh
 pnpm install
 pnpm tauri dev      # run it
-pnpm tauri build    # make an installer
+pnpm release        # make an installer
 ```
 
 The installer lands in `target/release/bundle/nsis`. It installs for your account only, so it
@@ -107,6 +107,6 @@ cargo run -p moult-scan --example report -- C:\path\to\projects
 
 ## Licence
 
-© 2026 Gareth Cheyne. All rights reserved: see [LICENSE.txt](LICENSE.txt). The open source
+© 2026 err403.com. Open source under the MIT licence: see [LICENSE.txt](LICENSE.txt). The other
 software in Moult keeps its own licences, listed in
 [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt) and in the app under Help.

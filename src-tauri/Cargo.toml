@@ -3,6 +3,7 @@ name = "moult"
 description = "Shows what is using disk space, what is safe to remove, and what it costs to get back"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [build-dependencies]

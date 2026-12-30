@@ -5,6 +5,7 @@ members = ["crates/moult-scan", "crates/moult-clean", "crates/moult-remote", "sr
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 publish = false
 
 [profile.release]

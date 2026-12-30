@@ -3,6 +3,7 @@ name = "moult-scan"
 description = "Read-only scan of developer caches, build folders and Docker storage"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]

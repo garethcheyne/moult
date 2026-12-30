@@ -44,7 +44,8 @@ shows what is safe to delete and what it costs to get back.
   `git.rs`, `windows.rs` and `network.rs`.
 - `src/`: the React interface. `App.tsx` is the frame, `scan.ts` runs scans, `model.ts` holds the
   sums. One file per page in `pages/`, per dialog in `dialogs/`, shared pieces in `parts/`.
-- `LICENSE.txt`: Moult's own licence, drafted by an agent; the owner hasn't confirmed its terms.
+- `LICENSE.txt`: MIT, chosen by the owner. The copyright holder and publisher are `err403.com`:
+  the owner doesn't want their name shown.
 - `scripts/licences.mjs` writes `src/licences.json` and `THIRD-PARTY-LICENCES.txt`. Run it after
   changing dependencies. `scripts/icon.py` builds `icon.ico`.
 - `design/installer/`: the installer artwork as HTML. The bitmaps are in `src-tauri/installer/`.
@@ -56,7 +57,8 @@ shows what is safe to delete and what it costs to get back.
 
 ## Commands
 
-- `pnpm tauri dev`: run it. `pnpm tauri build`: installer.
+- `pnpm tauri dev`: run it. `pnpm release`: installer. Plain `tauri build` puts
+  the builder's Windows user name in the program.
 - `cargo test --workspace`, `pnpm test`, `cargo clippy --workspace --all-targets`.
 - `cargo run -p moult-scan --example report`: the scan as text, without the window.
 

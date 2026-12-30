@@ -1,4 +1,5 @@
 import { getVersion } from '@tauri-apps/api/app'
+import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState, type ReactNode } from 'react'
 import { LABEL, type Safety } from '../model'
 import { Label } from '../parts/ui'
@@ -61,11 +62,18 @@ function Guide() {
 
 function About() {
   const [version, setVersion] = useState('')
+  const [error, setError] = useState('')
   useEffect(() => void getVersion().then(setVersion, () => {}), [])
   return (
     <div className="help">
       <h2>Moult {version}</h2>
       <p>Shows what is using your disk space, what is safe to remove, and what it costs to get back.</p>
+      <p>Moult is free. If it saves you time or space, you can buy me a coffee. It opens in your browser.</p>
+      <button className="coffee" onClick={() => invoke('buy_coffee').catch((e) => setError(String(e)))}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9h13v7a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM17 10h1.5a3 3 0 0 1 0 6H17M8 2v3M13 2v3" /></svg>
+        Buy me a coffee
+      </button>
+      {error && <p className="note" role="alert">Couldn’t open your browser: {error}</p>}
       <h2 className="group">Your privacy</h2>
       <p>Moult has no account, no tracking and no server of its own. It goes online only to ask your Git remotes what they have, to push when you say so, and to reach servers you add. The tools it runs to clean up may go online themselves.</p>
       <p>Your settings are in <code>%APPDATA%\local.moult.desktop</code>. Keys for servers are kept there too, encrypted for your Windows account.</p>

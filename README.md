@@ -7,6 +7,10 @@ safe to remove, and what it costs to get back.
 
 > Early version. It deletes files for good, so read the review list before you clean.
 
+Moult is free. If it saves you time or space, you can buy me a coffee:
+
+<a href="https://buymeacoffee.com/acejvszkeo"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="40"></a>
+
 ## What it does
 
 - **Folders:** a tree and a zoomable map of the whole drive, filling in as it is read. Works for

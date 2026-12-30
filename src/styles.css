@@ -216,6 +216,9 @@ ul.list { margin: 0; list-style: none; }
 nav .last { margin-top: auto; }
 nav .last[aria-pressed='true'] { background: var(--panel); }
 .help { max-width: 760px; display: grid; gap: 12px; }
+.coffee { justify-self: start; display: inline-flex; align-items: center; gap: 8px; border-radius: 99px; background: #fd0; color: #000; font-weight: 600; }
+.coffee:hover { background: #ffd000; }
+.coffee svg { width: 18px; }
 .help dl { margin: 0; }
 .help dl > div { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-bottom: 1px solid #1d5160; }
 .help dl .label > span { position: static; width: auto; height: auto; clip-path: none; }

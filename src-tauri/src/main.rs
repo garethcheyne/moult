@@ -215,6 +215,7 @@ fn main() {
             windows::app_folders,
             windows::uninstall,
             windows::open_apps_settings,
+            windows::buy_coffee,
             git::scan_repos,
             git::fetch_repo,
             git::push_repo,

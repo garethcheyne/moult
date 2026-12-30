@@ -88,3 +88,9 @@ pub fn uninstall(window: tauri::WebviewWindow, state: State<App>, id: String) ->
 pub fn open_apps_settings() -> Result<(), String> {
     tauri_plugin_opener::open_url("ms-settings:appsfeatures", None::<&str>).map_err(|e| e.to_string())
 }
+
+/// Opens the author's Buy Me a Coffee page. The interface can't choose the address.
+#[tauri::command(async)]
+pub fn buy_coffee() -> Result<(), String> {
+    tauri_plugin_opener::open_url("https://buymeacoffee.com/acejvszkeo", None::<&str>).map_err(|e| e.to_string())
+}

@@ -6,6 +6,8 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+## [2026.12.31.5]
+
 ### New
 - A problem log, in Settings under General. It's off until you turn it on. Moult then writes down what fails and why, and saves it as a zip to attach to a report. Passwords, your user name and your servers are left out, and nothing is ever sent.
 

@@ -5,6 +5,7 @@
 mod cleaning;
 mod folders;
 mod git;
+mod issues;
 mod network;
 mod portable;
 mod rules;
@@ -45,6 +46,9 @@ struct Settings {
     skip_servers: bool,
     #[serde(default)]
     text: text::TextSize,
+    /// Whether problems are written down.
+    #[serde(default)]
+    problems: bool,
     #[serde(default)]
     rules: moult_scan::Rules,
     #[serde(default)]
@@ -250,7 +254,7 @@ fn main() {
     if !asked(users::FLAG) {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|a| a == tidy::FLAG || a == watch::FLAG) {
-                let _ = tidy::open(app, None);
+                tidy::show(app, None);
             }
         }));
     }
@@ -259,6 +263,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(App::default())
         .setup(move |app| {
+            issues::start(app.handle());
             if asked(users::FLAG) {
                 users::open(app.handle())?;
             } else if asked(tidy::FLAG) {
@@ -375,6 +380,11 @@ fn handle_call(call: tauri::ipc::Invoke) -> bool {
         portable::portable,
         text::text_size,
         text::set_text_size,
+        issues::problems,
+        issues::set_problems,
+        issues::note_issue,
+        issues::clear_problems,
+        issues::save_problems,
         tidy::tidy,
         tidy::set_tidy,
         tidy::prompt_answer,

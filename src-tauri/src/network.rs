@@ -13,7 +13,7 @@ use moult_clean::{
     Outcome, Status,
 };
 use moult_remote::{Device, HostKey, Link, Login, Look, Server};
-use moult_scan::{Item, Progress, Tree};
+use moult_scan::{issues, Item, Progress, Tree};
 use serde::{Deserialize, Serialize};
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -73,6 +73,21 @@ fn change(app: &AppHandle, edit: impl FnOnce(&mut Vec<Device>)) -> Result<(), St
         .map_err(|e| format!("Couldn’t save your devices: {e}"))
 }
 
+/// Keeps every server out of the problem log.
+pub fn hide_all(app: &AppHandle) {
+    for d in load(app).unwrap_or_default() {
+        hide(&d.server, &d.name);
+    }
+}
+fn hide(server: &Server, name: &str) {
+    issues::hide(name, "<server>");
+    issues::hide(&server.host, "<server>");
+    // `root` says nothing about anyone, and can matter.
+    if server.user != "root" {
+        issues::hide(&server.user, "<server user>");
+    }
+}
+
 fn find(app: &AppHandle, id: &str) -> Result<Device, String> {
     let found = load(app)?.into_iter().find(|d| d.id == id);
     found.ok_or_else(|| "That device is no longer in Moult.".into())
@@ -87,6 +102,7 @@ pub fn devices(app: AppHandle) -> Result<Vec<Shown>, String> {
 #[tauri::command]
 pub async fn host_key(app: AppHandle, server: Server) -> Result<HostKey, String> {
     let server = server.checked()?;
+    hide(&server, "");
     if load(&app)?.iter().any(|d| d.server == server) {
         return Err("That server is already in Moult with this account.".into());
     }
@@ -118,6 +134,7 @@ pub async fn add_device(
     login: Login,
 ) -> Result<Shown, String> {
     let server = server.checked()?;
+    hide(&server, &name);
     // Fails now if the list can't be read, not after a key was added.
     load(&app)?;
     let now = SystemTime::now()
@@ -307,6 +324,7 @@ pub async fn clean_device(
         if let (Status::Cleaned, Pick::Cache { path } | Pick::Path { path }) = (done.status, &a.pick) {
             forget(&state, &id, path, a.bytes);
         }
+        crate::issues::outcome(&done);
         let _ = channel.send(done);
     }
     link.close().await;

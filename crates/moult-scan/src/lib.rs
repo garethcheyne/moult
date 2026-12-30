@@ -9,6 +9,7 @@ pub mod desk;
 pub mod docker;
 mod drives;
 mod inside;
+pub mod issues;
 pub mod memory;
 mod projects;
 pub mod repos;

@@ -252,7 +252,8 @@ fn look(app: &AppHandle, asked: bool) {
             said.insert(n.key(), now);
         }
         let builds = notes.iter().any(|n| matches!(n, Note::Builds { .. }));
-        if tidy::prompt(app, notes).is_err() {
+        if let Err(e) = tidy::prompt(app, notes) {
+            moult_scan::issues::note(|| format!("The prompt didn’t open: {e}"));
             return;
         }
         if builds {
@@ -317,7 +318,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
             } = e
             {
                 let app = icon.app_handle().clone();
-                std::thread::spawn(move || tidy::open(&app, None));
+                std::thread::spawn(move || tidy::show(&app, None));
             }
         })
         .build(app)?;
@@ -352,8 +353,8 @@ fn stop(app: &AppHandle) {
 fn chosen(app: &AppHandle, id: &str) {
     let state = app.state::<App>();
     match id {
-        "open" => drop(tidy::open(app, None)),
-        "settings" => drop(tidy::open(app, Some("watch"))),
+        "open" => tidy::show(app, None),
+        "settings" => tidy::show(app, Some("watch")),
         "check" => look(app, true),
         "pause" => {
             let now = tidy::now();
@@ -373,7 +374,7 @@ fn chosen(app: &AppHandle, id: &str) {
                 // Closing it asks first, or says why it can't.
                 Some(w) => {
                     state.watch.quit.store(true, Ordering::Relaxed);
-                    let _ = tidy::open(app, None);
+                    tidy::show(app, None);
                     let _ = w.close();
                 }
                 None => app.exit(0),

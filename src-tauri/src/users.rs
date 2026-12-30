@@ -18,7 +18,7 @@ use crate::{handle, portable, App};
 pub const FLAG: &str = "--users";
 pub const WINDOW: &str = "users";
 /// All the administrator window may ask for.
-pub const COMMANDS: &[&str] = &["pc_users", "user_size", "remove_users", "stop_and_close"];
+pub const COMMANDS: &[&str] = &["pc_users", "user_size", "remove_users", "stop_and_close", "note_issue"];
 
 #[derive(Serialize)]
 pub struct Report {
@@ -133,7 +133,9 @@ pub fn remove_users(
         return Err("Moult is already removing someone.".into());
     }
     for p in list {
-        let _ = channel.send(moult_clean::users::remove(&p.sid, p.account, p.bytes));
+        let done = moult_clean::users::remove(&p.sid, p.account, p.bytes);
+        crate::issues::outcome(&done);
+        let _ = channel.send(done);
     }
     state.hold.store(false, Ordering::Relaxed);
     Ok(())

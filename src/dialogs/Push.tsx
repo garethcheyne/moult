@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useRef, useState } from 'react'
 import type { Repo } from '../model'
 import { HostIcon } from '../parts/HostIcon'

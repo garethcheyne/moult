@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useEffect, useRef, useState } from 'react'
 import { LABEL, size, type Outcome } from '../model'
 import type { Target } from '../parts/Menu'

@@ -1,4 +1,5 @@
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { Channel } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { ago, canAdd, careful, owners, parentOf, size, total, type Device, type Disk, type Entry, type Item, type Look } from '../model'
 import { AllowCleaning, CleanServer, type Pick } from '../dialogs/CleanServer'

@@ -102,6 +102,13 @@ pub fn start_with_windows(_: &AppHandle, _: bool, _: bool) -> Result<(), String>
     Err("Only on Windows.".into())
 }
 
+/// `open`, where nobody is waiting to hear that it failed.
+pub fn show(app: &AppHandle, page: Option<&str>) {
+    if let Err(e) = open(app, page) {
+        moult_scan::issues::note(|| format!("Moult’s window didn’t open: {e}"));
+    }
+}
+
 /// Opens Moult's window, or brings it forward, at `page` if that is given.
 pub fn open(app: &AppHandle, page: Option<&str>) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("main") {
@@ -153,8 +160,9 @@ pub fn look(app: AppHandle, wait: bool) {
             // The user may have opened Moult meanwhile, and can see it all there.
             if let Some(old) = old.filter(|_| app.webview_windows().is_empty()) {
                 let _ = save(&app, |s| s.tidy.asked = now());
-                if prompt(&app, vec![old]).is_ok() {
-                    return;
+                match prompt(&app, vec![old]) {
+                    Ok(()) => return,
+                    Err(e) => moult_scan::issues::note(|| format!("The prompt didn’t open: {e}")),
                 }
             }
         }

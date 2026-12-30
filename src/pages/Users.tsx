@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useCallback, useEffect, useState } from 'react'
 import { RemoveUsers } from '../dialogs/RemoveUsers'
 import { ago, size, type User, type UserSize } from '../model'

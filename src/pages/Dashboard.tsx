@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LABEL, byKind, canAdd, easy, gains, groups, nameOf, onDrive, sameDisk, size, total, type Device, type Docker, type Drive, type Item, type Kind, type Look } from '../model'
 import { Dial } from '../parts/Dial'

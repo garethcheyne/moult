@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useState, type ReactNode } from 'react'
 import { LABEL, shown, type Safety } from '../model'
 import { Label } from '../parts/ui'
@@ -55,6 +55,7 @@ const TOPICS: [string, ReactNode][] = [
     <p>Moult only looks until you choose <b>Allow cleaning</b> on that server. You can then tick caches or files, or right-click a folder. Moult shows the exact commands and asks for the server’s name before it deletes, and nothing comes back afterwards.</p>
     <p>It refuses system folders, databases, container storage, keys, other disks, and anything a program has open. An account that isn’t the administrator can’t see what other people’s programs have open. Proxmox hosts, storage boxes and macOS stay view only.</p>
   </>],
+  ['When something goes wrong', <p>Turn on <b>Write down problems</b> in <b>Settings</b>, under General, and carry on as usual. After it happens again, choose <b>Save as a zip</b> there and attach the file to your report. Nothing is written until you turn it on, and Moult never sends it anywhere.</p>],
   ['Why the numbers may differ from Explorer', <p>Moult counts the space files take up on the disk. Files with several names count once, and online-only OneDrive files count as nothing. Folders that Windows keeps closed appear as “Protected by Windows”.</p>],
 ]
 

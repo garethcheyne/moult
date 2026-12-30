@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useEffect, useState } from 'react'
 import { size, type Owned } from '../model'
 import { Dialog } from '../parts/ui'

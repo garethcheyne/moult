@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useState, type FormEvent } from 'react'
 import { address, type Device, type HostKey } from '../model'
 import { Dialog } from '../parts/ui'

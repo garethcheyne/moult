@@ -2,10 +2,13 @@
 
 use std::{
     io::{self, Read, Write},
+    path::Path,
     process::{Child, Command, Stdio},
     sync::mpsc::{channel, Receiver},
     time::{Duration, Instant},
 };
+
+use crate::issues;
 
 pub struct Done {
     /// `None` if something else ended it.
@@ -37,6 +40,61 @@ pub enum Halt {
 }
 
 pub fn run(c: &mut Command, input: Option<&str>, limit: Duration, halt: Halt) -> Result<Done, Stop> {
+    let done = work(c, input, limit, halt);
+    match &done {
+        // A tool that isn't installed is no problem.
+        Err(Stop::Start(e)) if e.kind() != io::ErrorKind::NotFound => {
+            issues::note(|| format!("{} didn’t start: {e}", title(c)));
+        }
+        Err(Stop::Late) => issues::note(|| format!("{} was stopped after {} seconds", title(c), limit.as_secs())),
+        Ok(d) if failed(c, d) => issues::note(|| {
+            let code = d.code.map_or("no code".into(), |n| format!("code {n}"));
+            format!("{} failed with {code}{}", title(c), words(c, d))
+        }),
+        _ => {}
+    }
+    done
+}
+
+fn is_git(c: &Command) -> bool {
+    Path::new(c.get_program())
+        .file_stem()
+        .is_some_and(|n| n.eq_ignore_ascii_case("git"))
+}
+
+/// Git answers no with 1, which is no problem.
+fn failed(c: &Command, d: &Done) -> bool {
+    !d.ok() && !(is_git(c) && d.code == Some(1))
+}
+
+/// The command, for the problem log. Git's can name a remote with a password in it, so only its
+/// plain words and the folder it looked at are given.
+fn title(c: &Command) -> String {
+    let mut out = c.get_program().to_string_lossy().into_owned();
+    let mut folder = false;
+    for a in c.get_args() {
+        let a = a.to_string_lossy();
+        let plain = a.chars().all(|c| c.is_ascii_lowercase() || c == '-') || a == "-C";
+        if !is_git(c) || plain || folder {
+            out.push(' ');
+            out.push_str(&a);
+        }
+        folder = a == "-C";
+    }
+    out
+}
+
+/// What it said about failing.
+fn words(c: &Command, d: &Done) -> String {
+    if is_git(c) {
+        return ". Its own words are left out, as they can hold a password".into();
+    }
+    let said = if d.err.trim().is_empty() { &d.out } else { &d.err };
+    let said: String = said.trim().chars().take(800).collect();
+    format!("\n{said}")
+}
+
+fn work(c: &mut Command, input: Option<&str>, limit: Duration, halt: Halt) -> Result<Done, Stop> {
     if input.is_some() {
         c.stdin(Stdio::piped());
     }
@@ -171,6 +229,35 @@ mod tests {
             ),
             Err(Stop::Start(_))
         ));
+    }
+
+    #[test]
+    fn the_log_never_gets_what_git_said_or_was_told() {
+        let mut c = quiet("git");
+        c.args([
+            "-c",
+            "core.x=1",
+            "-C",
+            r"C:\My code",
+            "push",
+            "--quiet",
+            "https://me:pw@host/x",
+        ]);
+        assert_eq!(title(&c), r"git -c -C C:\My code push --quiet");
+        let mut d = Done {
+            code: Some(1),
+            out: String::new(),
+            err: "pw".into(),
+        };
+        assert!(!failed(&c, &d));
+        d.code = Some(128);
+        assert!(failed(&c, &d) && !words(&c, &d).contains("pw"));
+        let mut c = quiet("docker");
+        c.args(["image", "rm", "a:1"]);
+        assert_eq!(
+            (title(&c).as_str(), words(&c, &d).as_str()),
+            ("docker image rm a:1", "\npw")
+        );
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './issues'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AddServer } from './dialogs/AddServer'

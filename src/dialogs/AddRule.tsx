@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useState } from 'react'
 import { LABEL, type AllRules, type Rules, type Safety } from '../model'
 import { Dialog } from '../parts/ui'

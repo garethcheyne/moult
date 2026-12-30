@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke, setNoting } from '../issues'
 import { useEffect, useRef, useState } from 'react'
 import { AddRule } from '../dialogs/AddRule'
 import type { AllRules, Builtin, Rules, Safety } from '../model'
@@ -11,6 +11,8 @@ const SIZES: [TextSize, string][] = [['small', 'Small'], ['medium', 'Medium'], [
 
 export type SettingsTab = 'general' | 'watch' | 'build' | 'caches'
 export const SETTINGS_TABS: [SettingsTab, string][] = [['general', 'General'], ['watch', 'Watching'], ['build', 'Build folders'], ['caches', 'Caches']]
+
+type Problems = { on: boolean; count: number }
 
 type Row = { id: string; tool?: string; name: string; place: string; safety: Safety; mine?: 'name' | 'folder' }
 const row = (b: Builtin): Row => b
@@ -30,6 +32,15 @@ export function SettingsPage({ tab, portable, watch, setWatch, roots, setRoots, 
   const resize = (size: TextSize) => {
     setError('')
     void invoke('set_text_size', { size }).then(() => setText(size), (e) => setError(String(e)))
+  }
+  const [problems, setProblems] = useState<Problems | null>(null)
+  const [zip, setZip] = useState('')
+  const askProblems = () => invoke<Problems>('problems').then(setProblems)
+  useEffect(() => void askProblems().catch((e) => setError(String(e))), [])
+  const tryIt = (work: Promise<unknown>) => {
+    setError('')
+    setZip('')
+    void work.then(askProblems).catch((e) => setError(String(e)))
   }
   useEffect(() => void invoke<AllRules>('rules').then(setRules, (e) => setError(String(e))), [])
   // Each change starts from what the one before it saved, however quickly they follow.
@@ -78,6 +89,22 @@ export function SettingsPage({ tab, portable, watch, setWatch, roots, setRoots, 
         <h2 className="group">When Moult starts</h2>
         <label className="check"><input type="checkbox" checked={updates.auto} onChange={(e) => void updates.choose(e.target.checked)} />Look for a newer version</label>
         <label className="check"><input type="checkbox" checked={servers.auto} onChange={(e) => servers.choose(e.target.checked)} />Connect to my servers, to show their disks on the dashboard</label>
+        {problems && <>
+          <h2 className="group">Problem log</h2>
+          <p>If something in Moult goes wrong, turn this on and carry on as usual. Moult writes down what fails and why, and nothing else. It stays on this PC until you pass it on.</p>
+          <label className="check"><input type="checkbox" checked={problems.on} onChange={(e) => {
+            const on = e.target.checked
+            tryIt(invoke('set_problems', { on }).then(() => setNoting(on)))
+          }} />Write down problems</label>
+          {(problems.on || problems.count > 0) && (
+            <div className="sizes">
+              <span role="status">{problems.count === 0 ? 'No problems so far.' : problems.count === 1 ? '1 problem written down.' : `${problems.count} problems written down.`}</span>
+              <button onClick={() => tryIt(invoke<string | null>('save_problems').then((p) => p && setZip(p)))}>Save as a zip…</button>
+              {problems.count > 0 && <button onClick={() => tryIt(invoke('clear_problems'))}>Clear</button>}
+            </div>
+          )}
+          {zip && <p className="note" role="status">Saved as <code>{zip}</code>. Passwords, your user name and your servers are left out, but folder names aren’t, so look through it before you share it.</p>}
+        </>}
       </div>
     )
   }

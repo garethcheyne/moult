@@ -1,5 +1,5 @@
 import { getVersion } from '@tauri-apps/api/app'
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './issues'
 import { useCallback, useEffect, useState } from 'react'
 
 export type News = { version: string; notes: string }

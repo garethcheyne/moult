@@ -16,7 +16,7 @@ use moult_clean::{
 use moult_scan::{Area, Item, Progress};
 use tauri::{ipc::Channel, AppHandle, State};
 
-use crate::{handle, load, App};
+use crate::{handle, issues, load, App};
 
 /// Deletes the named items, reporting each one as it ends.
 #[tauri::command(async)]
@@ -28,6 +28,9 @@ pub fn clean(app: AppHandle, state: State<App>, ids: HashSet<String>, channel: C
         ids.iter().filter_map(|id| found.get(id).cloned()).collect()
     };
     moult_clean::clean(&items, &rules, &only.progress, &|o| {
+        if !only.cancelled() {
+            issues::outcome(&o);
+        }
         let _ = channel.send(o);
     });
     Ok(())
@@ -42,6 +45,7 @@ pub fn docker_remove(state: State<App>, id: String) -> Result<Outcome, String> {
         .filter(|i| i.area == Area::Docker)
         .ok_or("Scan again, then try once more.")?;
     let done = moult_clean::docker::remove(&item);
+    issues::outcome(&done);
     if done.status == Status::Cleaned {
         state.found.lock().unwrap().remove(&id);
     }
@@ -160,7 +164,9 @@ pub fn take(
         return Err("USB drives have no Recycle Bin. Use Delete for good instead.".into());
     }
     let done = if for_good {
-        moult_clean::purge(&path)?
+        let done = moult_clean::purge(&path)?;
+        issues::outcome(&done);
+        done
     } else {
         let real = moult_clean::guard::check(&path)?;
         let owner = handle(window);

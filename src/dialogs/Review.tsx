@@ -1,4 +1,5 @@
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { Channel } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useState } from 'react'
 import { LABEL, size, type Item, type Outcome } from '../model'
 import { Dialog, Dot, Gains, Problems } from '../parts/ui'

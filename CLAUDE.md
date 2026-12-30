@@ -21,6 +21,8 @@ shows what is safe to delete and what it costs to get back.
 - **Settings:** built-in rules can be turned off, and the user adds folders or names to treat as build output.
 - **Text size:** `text.rs` zooms the whole window (Small to Extra large), as the sizes in `styles.css` are fixed. Check a new
   layout at Extra large in the smallest window: 760 × 560 there is only 585 × 431 to the page.
+- **Problem log:** off by default, and only failures, never activity: the owner chose both. `crates/moult-scan/src/issues.rs` writes and
+  removes names; `src-tauri/src/issues.rs` makes the zip; the interface calls the backend through `invoke` in `src/issues.ts`, which notes errors.
 - **Portable copy:** the same program with `portable.txt` beside it (`portable.rs`). Settings go in `Moult data`
   there. No sign-in check, and no self-update: it opens the download page.
 - **Drives:** lists fixed, USB and mapped network drives. Network drives are view only (the guard
@@ -131,6 +133,7 @@ shows what is safe to delete and what it costs to get back.
 - A repository is "in sync" only if the remote, asked at that moment (`ls-remote`), has every
   commit of every branch and tag, with no stash or uncommitted change. It is asked again just
   before removal. Files only Git ignores, such as `.env`, are named and must be ticked by hand.
+- The problem log goes to public reports. Never note arguments or Git's words, and `issues::hide` a new kind of name before it can be in an error.
 - Pushes never force and never commit. Git's own error text is never shown: it can hold a password.
 - Nothing about the owner's own network goes in the code: it must work for any server.
 - A server must show the host key the user confirmed, or Moult doesn't sign in. Passwords and

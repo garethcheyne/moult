@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from '../issues'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ABOUT, LABEL, ago, canAdd, nameOf, parentOf, places, same, size, type Entry, type Item, type Kind, type Places } from '../model'
 import { Sunburst, ZOOM_MS, type Slice } from '../parts/Sunburst'

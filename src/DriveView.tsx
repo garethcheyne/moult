@@ -14,7 +14,7 @@ const ABOUT: Record<string, string> = {
   '$recycle.bin': 'Recycle Bin',
 }
 
-type Props = { root: string; version: number; partial: boolean; used: number; items: Item[]; start?: string } & Ctx
+type Props = { root: string; version: number; partial: boolean; used?: number; items: Item[]; start?: string } & Ctx
 
 /** The whole drive: a folder tree beside a map of the same folders. */
 export function DriveView({ root, version, partial, used, items, start = root, ...ctx }: Props) {
@@ -216,7 +216,7 @@ function Share({ bytes, whole, kind }: { bytes: number; whole: number; kind: Kin
 const gitProject = (path: string) => /([^\\]+)\\\.git\\/i.exec(path)?.[1]
 
 /** The largest single files on the drive. */
-export function FilesView({ drive, version, items, reveal, menu, apps, removeMany, busy, bar }: { drive: string; version: number; items: Item[] } & Ctx) {
+export function FilesView({ drive, version, items, reveal, menu, apps, removeMany, busy, bar, noBin }: { drive: string; noBin: boolean; version: number; items: Item[] } & Ctx) {
   const where = useMemo(() => places(items), [items])
   const [files, setFiles] = useState<Entry[] | null>(null)
   const [blocked, setBlocked] = useState<Record<string, string>>({})
@@ -295,11 +295,11 @@ export function FilesView({ drive, version, items, reveal, menu, apps, removeMan
           <span><span className="num">{size(bytes)}</span> selected, {chosen.length} file{chosen.length === 1 ? '' : 's'}</span>
           <span className="act">
             <button className="plain" onClick={() => setPicked(new Set())}>Clear</button>
-            <button disabled={busy} onClick={() => remove(false)}>Move to Recycle Bin…</button>
+            {!noBin && <button disabled={busy} onClick={() => remove(false)}>Move to Recycle Bin…</button>}
             <button className="go" disabled={busy} onClick={() => remove(true)}>Delete for good…</button>
           </span>
         </>
-      ) : <span>Tick the files you want to remove. Hold Shift to tick a range.</span>, bar)}
+      ) : <span>{free.length ? 'Tick the files you want to remove. Hold Shift to tick a range.' : 'Nothing here can be removed with Moult.'}</span>, bar)}
     </div>
   )
 }

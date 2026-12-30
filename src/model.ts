@@ -42,7 +42,8 @@ export type Owned = {
   missing: boolean
 }
 export type Outcome = { id: string; status: 'cleaned' | 'partly' | 'skipped'; freed: number; reason: string | null }
-export type Drive = { name: string; total: number; free: number }
+/** `total` is 0 for a network drive that doesn’t answer. */
+export type Drive = { name: string; label: string; kind: 'fixed' | 'removable' | 'network'; total: number; free: number }
 export type Repo = {
   path: string
   name: string

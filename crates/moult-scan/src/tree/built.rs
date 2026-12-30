@@ -70,11 +70,10 @@ impl Builder {
             name: name.into(),
         };
         dir.big.push(big.clone());
-        let small = self.biggest.len() >= BIGGEST && self.biggest.peek().is_some_and(|Reverse((b, _))| b.bytes >= bytes);
+        let small =
+            self.biggest.len() >= BIGGEST && self.biggest.peek().is_some_and(|Reverse((b, _))| b.bytes >= bytes);
         if !small {
-            let parent = self.open[1..]
-                .iter()
-                .fold(self.path.clone(), |p, d| join(&p, &d.name));
+            let parent = self.open[1..].iter().fold(self.path.clone(), |p, d| join(&p, &d.name));
             offer(&mut self.biggest, big, parent);
         }
     }
@@ -212,7 +211,12 @@ mod tests {
 
     #[test]
     fn builds_from_totals() {
-        let folders = [("/data/a/b", 5 * MB), ("/data/a", 7 * MB), ("/data/tiny", 9), ("/data", 8 * MB)];
+        let folders = [
+            ("/data/a/b", 5 * MB),
+            ("/data/a", 7 * MB),
+            ("/data/tiny", 9),
+            ("/data", 8 * MB),
+        ];
         let folders = folders.map(|(p, n)| (p.to_string(), n));
         let t = Builder::totals("/data", &folders, &[("/data/a/b/x.iso".into(), 4 * MB)], 2);
         assert_eq!((t.bytes(), t.size(Path::new("/data/a/b"))), (8 * MB, 5 * MB));

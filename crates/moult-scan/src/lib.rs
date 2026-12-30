@@ -24,7 +24,7 @@ use serde::Serialize;
 
 pub use caches::old_temp_entries;
 pub use docker::DockerReport;
-pub use drives::{drives, Drive};
+pub use drives::{drive_kind, drives, Drive, DriveKind};
 pub use projects::{scan as scan_projects, suggested_roots};
 pub use tree::{Builder, DriveScan, Entry, Tree};
 

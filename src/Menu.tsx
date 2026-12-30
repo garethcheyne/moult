@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
-import { LABEL, canAdd, size, type Item, type Outcome, type Owned } from './model'
+import { LABEL, canAdd, size, type Drive, type Item, type Outcome, type Owned } from './model'
 import { Dialog, Dot } from './ui'
 
 export type Target = {
@@ -113,6 +113,8 @@ export function Remove({ target, forGood, onClose }: { target: Target; forGood: 
 
 type Doing = {
   busy: boolean; isSelected: boolean
+  /** The kind of drive: only fixed ones have a Recycle Bin, and network ones can only be looked at. */
+  kind: Drive['kind']
   reveal: (p: string) => void; open: (p: string) => void; copy: (p: string) => void
   owner?: Owned; uninstall: (o: Owned) => void
   toggle: (i: Item) => void; clean: (i: Item) => void; emptyBin: () => void
@@ -132,10 +134,10 @@ export function actionsFor(t: Target, d: Doing): Action[] {
           { label: 'Clean now…', run: () => d.clean(item), off: d.busy }]
       : []),
     ...(d.owner?.id ? ['line' as const, { label: `Uninstall ${d.owner.app}…`, run: () => d.uninstall(d.owner!), off: d.busy }] : []),
-    'line',
-    ...(bin
+    ...(d.kind === 'network' ? [] : ['line' as const]),
+    ...(d.kind === 'network' ? [] : bin
       ? [{ label: 'Empty Recycle Bin…', run: d.emptyBin, danger: true, off: d.busy }]
-      : [{ label: 'Move to Recycle Bin…', run: () => d.remove(t, false), off: d.busy },
+      : [...(d.kind === 'fixed' ? [{ label: 'Move to Recycle Bin…', run: () => d.remove(t, false), off: d.busy }] : []),
          { label: 'Delete for good…', run: () => d.remove(t, true), danger: true, off: d.busy }]),
   ]
 }

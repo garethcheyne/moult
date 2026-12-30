@@ -88,8 +88,9 @@ export function App() {
   // Reads every folder on the chosen drive, once per scan.
   const walk = useRef(0)
   const name = drive?.name
+  const online = !!drive?.total
   useEffect(() => {
-    if (!name || name in trees) return
+    if (!name || !online || name in trees) return
     const mine = ++walk.current
     const live = () => mine === walk.current
     const channel = new Channel<{ files: number; bytes: number }>()
@@ -113,7 +114,7 @@ export function App() {
         setWalking(null)
         setError(String(e))
       })
-  }, [name, trees])
+  }, [name, online, trees])
   const chosen = items.filter((i) => selected.has(i.id) && canAdd(i))
   const ready = items.filter((i) => easy(i) && canAdd(i))
   const rebuilds = ready.filter((i) => i.safety === 'rebuild')
@@ -169,9 +170,9 @@ export function App() {
         <h3>Drives</h3>
         {info.drives.map((d) => (
           <button key={d.name} className="drive" aria-pressed={!device && d === drive} onClick={() => { setDeviceId(''); setDriveName(d.name) }}>
-            <b>{d.name}</b>
-            <span className="gauge"><i style={{ width: `${100 - (100 * d.free) / d.total}%` }} /></span>
-            <small className="dim">{size(d.free)} free</small>
+            <b>{d.name} <small className="dim">{about(d)}</small></b>
+            {d.total > 0 && <span className="gauge"><i style={{ width: `${100 - (100 * d.free) / d.total}%` }} /></span>}
+            <small className="dim">{d.total ? `${size(d.free)} free` : 'Not connected'}</small>
           </button>
         ))}
         <h3>Network</h3>
@@ -198,7 +199,7 @@ export function App() {
         <div className="top">
           <div>
             <h1>{drive.name}</h1>
-            <p className="dim">{size(drive.free)} free of {size(drive.total)}</p>
+            <p className="dim">{[about(drive), drive.total ? `${size(drive.free)} free of ${size(drive.total)}` : 'Not connected', drive.kind === 'network' && 'view only'].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="top">
             <small className="dim" role="status">{busy && `Scanning, ${(walking?.files || found.files).toLocaleString()} files`}</small>
@@ -214,11 +215,11 @@ export function App() {
         {stopped && <p className="note" role="status">You stopped the scan, so some items are missing. Scan again for the full picture.</p>}
         {found.badRoots.map((r) => <p key={r} className="note" role="alert">Couldn’t read {r}. Check it in Project folders.</p>)}
         {(tab === 'drive' || tab === 'files') && walking && (
-          <progress aria-label={`Reading ${drive.name}`} max={drive.total - drive.free} value={walking.bytes} />
+          <progress aria-label={`Reading ${drive.name}`} max={drive.total - drive.free} value={drive.kind === 'network' ? undefined : walking.bytes} />
         )}
-        {(tab === 'drive' || tab === 'files') && !version && <p className="dim">{walking ? `Opening ${drive.name}…` : `${drive.name} hasn’t been measured. Scan again to see its folders.`}</p>}
-        {tab === 'drive' && version > 0 && <DriveView key={drive.name} root={`${drive.name}\\`} version={version} partial={!!walking || stopped} used={drive.total - drive.free} items={items} {...ctx} />}
-        {tab === 'files' && version > 0 && <FilesView key={drive.name} drive={drive.name} version={version} items={items} {...ctx} />}
+        {(tab === 'drive' || tab === 'files') && !version && <p className="dim">{!drive.total ? `${drive.name} isn’t answering. Turn on the computer or storage box it’s on, then scan again.` : walking ? `Opening ${drive.name}…` : `${drive.name} hasn’t been measured. Scan again to see its folders.`}</p>}
+        {tab === 'drive' && version > 0 && <DriveView key={drive.name} root={`${drive.name}\\`} version={version} partial={!!walking || stopped} used={drive.kind === 'network' ? undefined : drive.total - drive.free} items={items} {...ctx} />}
+        {tab === 'files' && version > 0 && <FilesView key={drive.name} drive={drive.name} noBin={drive.kind !== 'fixed'} version={version} items={items} {...ctx} />}
         {tab === 'dev' && <DevView items={items.filter((i) => i.area !== 'docker')} scanning={scanning} roots={info.roots} {...ctx} />}
         {tab === 'git' && <GitView {...git} version={version} roots={info.roots} items={found.items} {...ctx} />}
         {tab === 'docker' && <DockerView docker={found.docker} items={found.items.filter((i) => i.area === 'docker')} onRemoved={dockerRemoved} onCompacted={rescan} {...ctx} />}
@@ -265,7 +266,7 @@ export function App() {
       )}
       {menu && (
         <Menu at={menu} onClose={closeMenu} actions={actionsFor(menu.target, {
-          busy, isSelected: !!menu.target.item && selected.has(menu.target.item.id), reveal, emptyBin,
+          busy, kind: drive.kind, isSelected: !!menu.target.item && selected.has(menu.target.item.id), reveal, emptyBin,
           owner: apps.of(menu.target.path), uninstall: setLeaving,
           open: (path) => void invoke('open_folder', { path }).catch(report),
           copy: (path) => void navigator.clipboard.writeText(path).catch(report),
@@ -305,6 +306,8 @@ export function App() {
     </div>
   )
 }
+
+const about = (d: Drive) => d.label || (d.kind === 'network' ? 'Network' : d.kind === 'removable' ? 'USB' : '')
 
 function Gains({ items, suffix }: { items: Item[]; suffix: string }) {
   const g = gains(items)

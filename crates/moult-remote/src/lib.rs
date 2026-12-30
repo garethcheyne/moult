@@ -107,7 +107,13 @@ mod tests {
         };
         assert_eq!(s(" nas.local ", "me", 22).unwrap().host, "nas.local");
         assert_eq!(s("[fe80::1]", "me", 22).unwrap().host, "fe80::1");
-        for bad in [s("", "me", 22), s("a b", "me", 22), s("me@nas", "me", 22), s("nas", "", 22), s("nas", "me", 0)] {
+        for bad in [
+            s("", "me", 22),
+            s("a b", "me", 22),
+            s("me@nas", "me", 22),
+            s("nas", "", 22),
+            s("nas", "me", 0),
+        ] {
             assert!(bad.is_err());
         }
     }

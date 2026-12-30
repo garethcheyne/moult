@@ -141,7 +141,8 @@ impl DriveScan {
     /// For a drive such as `C:`.
     pub fn new(drive: &str) -> DriveScan {
         let path = PathBuf::from(format!("{drive}\\"));
-        let ntfs = sys::is_ntfs(&path);
+        // Servers often call their disks NTFS, but their file numbers can repeat.
+        let ntfs = crate::drive_kind(&path) != Some(crate::DriveKind::Network) && sys::is_ntfs(&path);
         DriveScan::folder(path, ntfs)
     }
     fn folder(path: PathBuf, ntfs: bool) -> DriveScan {

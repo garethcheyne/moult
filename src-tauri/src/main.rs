@@ -267,7 +267,7 @@ struct Walked {
 /// cancels this one. Returns whether it finished.
 #[tauri::command(async)]
 fn scan_drive(state: State<App>, drive: String, channel: Channel<Walked>) -> Result<bool, String> {
-    if !moult_scan::drives().iter().any(|d| d.name == drive) {
+    if !moult_scan::drives().iter().any(|d| d.name == drive && d.total > 0) {
         return Err(format!("{drive} isn’t a drive on this PC."));
     }
     let scan = Arc::new(DriveScan::new(&drive));
@@ -433,6 +433,9 @@ fn take(window: &tauri::WebviewWindow, state: &State<App>, path: PathBuf, for_go
     let size = fs::symlink_metadata(&path)
         .map(|m| if m.is_file() { m.len() } else { 0 })
         .unwrap_or(0);
+    if !for_good && moult_scan::drive_kind(&path) == Some(moult_scan::DriveKind::Removable) {
+        return Err("USB drives have no Recycle Bin. Use Delete for good instead.".into());
+    }
     let done = if for_good {
         moult_clean::purge(&path)?
     } else {

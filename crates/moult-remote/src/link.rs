@@ -46,10 +46,7 @@ impl client::Handler for Guard {
             return Ok(false);
         };
         *self.shown.lock().unwrap() = Some(key.clone());
-        Ok(self
-            .expected
-            .as_ref()
-            .is_some_and(|e| e.key_data() == key.key_data()))
+        Ok(self.expected.as_ref().is_some_and(|e| e.key_data() == key.key_data()))
     }
 }
 
@@ -79,7 +76,9 @@ async fn reach(
         shown: shown.clone(),
     };
     let done = match timeout(CONNECT, client::connect(Arc::new(config), (host, port), guard)).await {
-        Err(_) => Err(format!("{host} didn’t answer on port {port}. Check the address, and that the server is on.")),
+        Err(_) => Err(format!(
+            "{host} didn’t answer on port {port}. Check the address, and that the server is on."
+        )),
         Ok(Err(e)) => Err(explain(&e, host, port)),
         Ok(Ok(h)) => Ok(h),
     };
@@ -91,7 +90,9 @@ fn explain(e: &russh::Error, host: &str, port: u16) -> String {
     use std::io::ErrorKind as K;
     match e {
         russh::Error::IO(io) => match io.kind() {
-            K::ConnectionRefused => format!("{host} is there, but nothing answers on port {port}. Check that SSH is turned on."),
+            K::ConnectionRefused => {
+                format!("{host} is there, but nothing answers on port {port}. Check that SSH is turned on.")
+            }
             K::TimedOut | K::HostUnreachable | K::NetworkUnreachable => {
                 format!("{host} didn’t answer. Check the address, and that the server is on.")
             }
@@ -147,7 +148,8 @@ pub enum Part<'a> {
 
 impl Link {
     async fn connect(server: &Server, host_key: &str) -> Result<Handle<Guard>, String> {
-        let expected = PublicKey::from_openssh(host_key).map_err(|_| "The saved key of this server can’t be read. Remove the device and add it again.")?;
+        let expected = PublicKey::from_openssh(host_key)
+            .map_err(|_| "The saved key of this server can’t be read. Remove the device and add it again.")?;
         let (done, shown) = reach(&server.host, server.port, Some(expected.clone())).await;
         done.map_err(|e| match shown {
             Some(k) if k.key_data() != expected.key_data() => format!(
@@ -180,8 +182,8 @@ impl Link {
         Ok(ok.success().then_some(Link { handle }))
     }
 
-    /// Signs in the way the user does, to add Moult's key.
-    pub(crate) async fn first(server: &Server, host_key: &str, login: &Login) -> Result<Link, String> {
+    /// Signs in the way the user does, before Moult has a key there.
+    pub async fn first(server: &Server, host_key: &str, login: &Login) -> Result<Link, String> {
         // Read the key first: a wrong passphrase needn't reach the server.
         let key = match login {
             Login::KeyFile { path, passphrase } => Some(read_key(path, passphrase)?),
@@ -195,15 +197,27 @@ impl Link {
         };
         match (result, login) {
             (AuthResult::Success, _) => Ok(Link { handle }),
-            (AuthResult::Failure { partial_success: true, .. }, _) => {
-                Err("This server also wants a second step, such as a code. Moult can’t do that yet.".into())
-            }
-            (AuthResult::Failure { remaining_methods: m, .. }, Login::Password { .. })
-                if !m.is_empty() && !m.contains(&MethodKind::Password) && !m.contains(&MethodKind::KeyboardInteractive) =>
+            (
+                AuthResult::Failure {
+                    partial_success: true, ..
+                },
+                _,
+            ) => Err("This server also wants a second step, such as a code. Moult can’t do that yet.".into()),
+            (
+                AuthResult::Failure {
+                    remaining_methods: m, ..
+                },
+                Login::Password { .. },
+            ) if !m.is_empty()
+                && !m.contains(&MethodKind::Password)
+                && !m.contains(&MethodKind::KeyboardInteractive) =>
             {
                 Err("This server doesn’t take passwords. Sign in with a key file instead.".into())
             }
-            (_, Login::Password { .. }) => Err(format!("The server didn’t accept that user name and password.{}", root_hint(user))),
+            (_, Login::Password { .. }) => Err(format!(
+                "The server didn’t accept that user name and password.{}",
+                root_hint(user)
+            )),
             (_, Login::KeyFile { .. }) => Err(format!("The server didn’t accept that key for {user}.")),
         }
     }
@@ -247,8 +261,12 @@ impl Link {
                     code = Some(exit_status);
                     true
                 }
-                Ok(Some(ChannelMsg::ExitSignal { .. })) => return Err("The server stopped the command before it finished.".into()),
-                Ok(Some(ChannelMsg::Failure)) => return Err("This account isn’t allowed to run commands on the server.".into()),
+                Ok(Some(ChannelMsg::ExitSignal { .. })) => {
+                    return Err("The server stopped the command before it finished.".into())
+                }
+                Ok(Some(ChannelMsg::Failure)) => {
+                    return Err("This account isn’t allowed to run commands on the server.".into())
+                }
                 Ok(Some(_)) => true,
             };
             if !go {
@@ -257,7 +275,8 @@ impl Link {
             }
         }
         // A finished command always says so; anything else is a dropped line.
-        code.map(Some).ok_or_else(|| "The connection was lost before the server finished.".into())
+        code.map(Some)
+            .ok_or_else(|| "The connection was lost before the server finished.".into())
     }
 
     pub async fn close(self) {
@@ -265,7 +284,9 @@ impl Link {
     }
 }
 
-async fn limit(work: impl std::future::Future<Output = Result<AuthResult, russh::Error>>) -> Result<AuthResult, String> {
+async fn limit(
+    work: impl std::future::Future<Output = Result<AuthResult, russh::Error>>,
+) -> Result<AuthResult, String> {
     match timeout(SIGN_IN, work).await {
         Err(_) => Err("The server took too long to answer the sign-in.".into()),
         Ok(Err(e)) => Err(format!("The server ended the sign-in: {e}")),
@@ -295,7 +316,9 @@ async fn try_password(handle: &mut Handle<Guard>, user: &str, password: &str) ->
         return Ok(first);
     };
     // If passwords are taken directly, that one was wrong: don't try it twice.
-    if remaining_methods.contains(&MethodKind::Password) || !remaining_methods.contains(&MethodKind::KeyboardInteractive) {
+    if remaining_methods.contains(&MethodKind::Password)
+        || !remaining_methods.contains(&MethodKind::KeyboardInteractive)
+    {
         return Ok(first);
     }
     let mut reply = handle.authenticate_keyboard_interactive_start(user, None).await?;

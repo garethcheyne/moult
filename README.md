@@ -9,7 +9,8 @@ safe to remove, and what it costs to get back.
 
 ## What it does
 
-- **Folders:** a tree and a zoomable map of the whole drive, filling in as it is read.
+- **Folders:** a tree and a zoomable map of the whole drive, filling in as it is read. Works for
+  USB drives too, and for mapped network drives, which are view only.
 - **Biggest files:** the 200 largest files on the drive. Tick as many as you like and remove
   them together. Mailboxes, databases and app files are labelled "Check first".
 - **Dev caches:** `node_modules`, `.next`, `target`, `bin`/`obj`, npm, Cargo, Gradle,

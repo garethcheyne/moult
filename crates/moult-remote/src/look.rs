@@ -40,7 +40,9 @@ echo ::df; df -kPl 2>/dev/null || df -kP 2>/dev/null; echo ::end"#;
 
 pub async fn look(link: &Link) -> Result<Look, String> {
     let out = link.run(SCRIPT).await?.out;
-    read(&out).ok_or_else(|| "Moult can’t measure this kind of system. It needs Linux, macOS or another Unix with a normal shell.".into())
+    read(&out).ok_or_else(|| {
+        "Moult can’t measure this kind of system. It needs Linux, macOS or another Unix with a normal shell.".into()
+    })
 }
 
 fn read(out: &str) -> Option<Look> {
@@ -64,7 +66,9 @@ fn read(out: &str) -> Option<Look> {
     let system = part("system").get(1).map(|s| s.trim()).filter(|s| !s.is_empty());
     Some(Look {
         name: part("name").first().map_or("", |s| s.trim()).into(),
-        system: system.unwrap_or(if kernel == "Darwin" { "macOS" } else { kernel }).into(),
+        system: system
+            .unwrap_or(if kernel == "Darwin" { "macOS" } else { kernel })
+            .into(),
         disks,
         network,
         admin: part("user").first().is_some_and(|s| s.trim() == "0"),
@@ -72,14 +76,46 @@ fn read(out: &str) -> Option<Look> {
     })
 }
 
-const NETWORK: [&str; 9] = ["nfs", "nfs4", "cifs", "smb3", "smbfs", "afpfs", "ceph", "9p", "fuse.sshfs"];
+const NETWORK: [&str; 9] = [
+    "nfs",
+    "nfs4",
+    "cifs",
+    "smb3",
+    "smbfs",
+    "afpfs",
+    "ceph",
+    "9p",
+    "fuse.sshfs",
+];
 /// Not storage, or a view of storage that is counted elsewhere.
-const NOT_DISKS: [&str; 12] = [
-    "tmpfs", "devtmpfs", "ramfs", "overlay", "aufs", "squashfs", "iso9660", "efivarfs", "proc", "sysfs", "fuse.lxcfs", "autofs",
+const NOT_DISKS: [&str; 13] = [
+    // Plain "fuse" is a program showing settings as files. Real disks say more, such as fuse.mergerfs.
+    "fuse",
+    "tmpfs",
+    "devtmpfs",
+    "ramfs",
+    "overlay",
+    "aufs",
+    "squashfs",
+    "iso9660",
+    "efivarfs",
+    "proc",
+    "sysfs",
+    "fuse.lxcfs",
+    "autofs",
 ];
 /// Storage at these belongs to containers and is part of a disk above it.
 const INSIDE: [&str; 9] = [
-    "/etc/hosts", "/etc/hostname", "/etc/resolv.conf","/docker/", "/@docker/", "/containers/", "/containerd/", "/kubelet/", "/.snapshots"];
+    "/etc/hosts",
+    "/etc/hostname",
+    "/etc/resolv.conf",
+    "/docker/",
+    "/@docker/",
+    "/containers/",
+    "/containerd/",
+    "/kubelet/",
+    "/.snapshots",
+];
 
 fn disks(mounts: &[&str], df: &[&str]) -> (Vec<Disk>, Vec<String>) {
     let kinds: HashMap<String, &str> = mounts
@@ -105,7 +141,16 @@ fn disks(mounts: &[&str], df: &[&str]) -> (Vec<Disk>, Vec<String>) {
             None if !kinds.is_empty() => false,
             // No list of kinds, as on macOS and the BSDs.
             None => {
-                let odd = ["devfs", "map ", "tmpfs", "procfs", "fdescfs", "linprocfs", "linsysfs", "//"];
+                let odd = [
+                    "devfs",
+                    "map ",
+                    "tmpfs",
+                    "procfs",
+                    "fdescfs",
+                    "linprocfs",
+                    "linsysfs",
+                    "//",
+                ];
                 let system = disk.path.starts_with("/System/Volumes/") && disk.path != "/System/Volumes/Data";
                 !odd.iter().any(|o| device.starts_with(o)) && !system && !device.contains(":/")
             }
@@ -170,6 +215,7 @@ mod tests {
 /dev/sda1 / ext4 rw 0 0
 /dev/sda1 /srv/bind ext4 rw 0 0
 tmpfs /run tmpfs rw 0 0
+/dev/fuse /etc/pve fuse rw 0 0
 /dev/sdb /media/my\\040disk xfs rw 0 0
 /dev/sdc /pool btrfs rw 0 0
 /dev/sdc /pool/photos btrfs rw 0 0
@@ -181,6 +227,7 @@ Filesystem 1024-blocks Used Available Capacity Mounted on
 /dev/sda1 1000 500 400 56% /etc/hosts
 /dev/sda1 1000 500 400 56% /srv/bind
 tmpfs 100 0 100 0% /run
+/dev/fuse 100 1 99 1% /etc/pve
 /dev/sdb 9000 8000 1000 89% /media/my disk
 /dev/sdc 700 70 630 10% /pool
 /dev/sdc 700 70 630 10% /pool/photos
@@ -191,7 +238,10 @@ overlay 1000 500 400 56% /var/lib/docker/overlay2/a/merged
         let paths: Vec<_> = l.disks.iter().map(|d| d.path.as_str()).collect();
         assert_eq!(paths, ["/media/my disk", "/", "/pool", "/pool/photos"]);
         assert_eq!(l.network, ["/mnt/nas"]);
-        assert_eq!((l.system.as_str(), l.admin, l.full), ("Debian GNU/Linux 13", true, true));
+        assert_eq!(
+            (l.system.as_str(), l.admin, l.full),
+            ("Debian GNU/Linux 13", true, true)
+        );
         assert_eq!(l.disks[1].used, 500 * 1024);
     }
 

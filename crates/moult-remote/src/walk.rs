@@ -20,7 +20,8 @@ pub async fn walk(
 ) -> Result<Option<Tree>, String> {
     let root = quote(path);
     // Runs at the lowest priority, so the server's own work comes first.
-    let gentle = "g='nice -n 19'; command -v ionice >/dev/null 2>&1 && ionice -c 3 true 2>/dev/null && g=\"$g ionice -c 3\"";
+    let gentle =
+        "g='nice -n 19'; command -v ionice >/dev/null 2>&1 && ionice -c 3 true 2>/dev/null && g=\"$g ionice -c 3\"";
     let script = if full {
         // Names of small files aren't sent: on a big server they'd be most of the traffic.
         format!(
@@ -71,7 +72,10 @@ impl Closed {
                 self.line.push(b);
                 continue;
             }
-            let denied = self.line.windows(16).any(|w| w == b"ermission denied" || w == b"ation not permit");
+            let denied = self
+                .line
+                .windows(16)
+                .any(|w| w == b"ermission denied" || w == b"ation not permit");
             self.count += u64::from(denied);
             self.line.clear();
         }
@@ -170,7 +174,8 @@ mod tests {
 
     #[test]
     fn reads_records_cut_anywhere() {
-        let sent = b"d0 1 0 0 /\0d1 1 0 0 my dir\nx\0f2 7 4096 0 big file\0s2 7 8\0l2 7 8 55 a\0l2 7 8 55 b\0s1 -5 16\0";
+        let sent =
+            b"d0 1 0 0 /\0d1 1 0 0 my dir\nx\0f2 7 4096 0 big file\0s2 7 8\0l2 7 8 55 a\0l2 7 8 55 b\0s1 -5 16\0";
         for size in [1, 2, 7, 1000] {
             let mut r = Reader::new("/", true);
             sent.chunks(size).for_each(|c| r.push(c));

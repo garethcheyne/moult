@@ -10,52 +10,262 @@ use Safety::{Data, Download, Keep, Rebuild};
 
 /// `~` stands for every home folder.
 const PLACES: &[(&str, &str, &str, Safety, &str)] = &[
-    ("/var/cache/apt/archives", "System", "apt packages", Download, "installers that are already installed"),
-    ("/var/cache/dnf", "System", "dnf packages", Download, "package lists and installers"),
-    ("/var/cache/yum", "System", "yum packages", Download, "package lists and installers"),
-    ("/var/cache/zypp", "System", "zypper packages", Download, "package lists and installers"),
-    ("/var/cache/pacman/pkg", "System", "pacman packages", Download, "also used to go back to an older version"),
-    ("/var/cache/apk", "System", "apk packages", Download, "package lists and installers"),
-    ("/var/log", "System", "Logs", Data, "the server’s own history, useful after a problem"),
-    ("/var/lib/systemd/coredump", "System", "Crash dumps", Data, "only needed to look into a crash"),
-    ("/var/crash", "System", "Crash dumps", Data, "only needed to look into a crash"),
-    ("/tmp", "System", "Temporary files", Data, "running programs may be using some"),
-    ("/var/tmp", "System", "Long-lived temporary files", Data, "kept when the server restarts"),
+    (
+        "/var/cache/apt/archives",
+        "System",
+        "apt packages",
+        Download,
+        "installers that are already installed",
+    ),
+    (
+        "/var/cache/dnf",
+        "System",
+        "dnf packages",
+        Download,
+        "package lists and installers",
+    ),
+    (
+        "/var/cache/yum",
+        "System",
+        "yum packages",
+        Download,
+        "package lists and installers",
+    ),
+    (
+        "/var/cache/zypp",
+        "System",
+        "zypper packages",
+        Download,
+        "package lists and installers",
+    ),
+    (
+        "/var/cache/pacman/pkg",
+        "System",
+        "pacman packages",
+        Download,
+        "also used to go back to an older version",
+    ),
+    (
+        "/var/cache/apk",
+        "System",
+        "apk packages",
+        Download,
+        "package lists and installers",
+    ),
+    (
+        "/var/log",
+        "System",
+        "Logs",
+        Data,
+        "the server’s own history, useful after a problem",
+    ),
+    (
+        "/var/lib/systemd/coredump",
+        "System",
+        "Crash dumps",
+        Data,
+        "only needed to look into a crash",
+    ),
+    (
+        "/var/crash",
+        "System",
+        "Crash dumps",
+        Data,
+        "only needed to look into a crash",
+    ),
+    (
+        "/tmp",
+        "System",
+        "Temporary files",
+        Data,
+        "running programs may be using some",
+    ),
+    (
+        "/var/tmp",
+        "System",
+        "Long-lived temporary files",
+        Data,
+        "kept when the server restarts",
+    ),
     ("/var/lib/snapd", "System", "Snap apps", Keep, "installed apps"),
     ("/var/lib/flatpak", "System", "Flatpak apps", Keep, "installed apps"),
-    ("/var/lib/docker", "Containers", "Docker storage", Keep, "images, containers and volumes. Only Docker should change it"),
-    ("/var/lib/containerd", "Containers", "containerd storage", Keep, "images and containers"),
-    ("/var/lib/containers", "Containers", "Podman storage", Keep, "images, containers and volumes"),
-    ("/var/lib/rancher", "Containers", "Kubernetes storage", Keep, "images and cluster data"),
-    ("/var/lib/lxc", "Virtual machines", "LXC containers", Keep, "whole systems"),
-    ("/var/lib/lxd", "Virtual machines", "LXD containers", Keep, "whole systems"),
-    ("/var/lib/incus", "Virtual machines", "Incus containers", Keep, "whole systems"),
-    ("/var/lib/libvirt/images", "Virtual machines", "Virtual machine disks", Keep, "each one is a whole computer"),
-    ("/var/lib/vz/images", "Virtual machines", "Virtual machine disks", Keep, "each one is a whole computer"),
-    ("/var/lib/vz/dump", "Virtual machines", "Virtual machine backups", Data, "check that newer ones exist"),
-    ("/var/lib/vz/template", "Virtual machines", "Install images and templates", Download, "only needed to make new machines"),
+    (
+        "/var/lib/docker",
+        "Containers",
+        "Docker storage",
+        Keep,
+        "images, containers and volumes. Only Docker should change it",
+    ),
+    (
+        "/var/lib/containerd",
+        "Containers",
+        "containerd storage",
+        Keep,
+        "images and containers",
+    ),
+    (
+        "/var/lib/containers",
+        "Containers",
+        "Podman storage",
+        Keep,
+        "images, containers and volumes",
+    ),
+    (
+        "/var/lib/rancher",
+        "Containers",
+        "Kubernetes storage",
+        Keep,
+        "images and cluster data",
+    ),
+    (
+        "/var/lib/lxc",
+        "Virtual machines",
+        "LXC containers",
+        Keep,
+        "whole systems",
+    ),
+    (
+        "/var/lib/lxd",
+        "Virtual machines",
+        "LXD containers",
+        Keep,
+        "whole systems",
+    ),
+    (
+        "/var/lib/incus",
+        "Virtual machines",
+        "Incus containers",
+        Keep,
+        "whole systems",
+    ),
+    (
+        "/var/lib/libvirt/images",
+        "Virtual machines",
+        "Virtual machine disks",
+        Keep,
+        "each one is a whole computer",
+    ),
+    (
+        "/var/lib/vz/images",
+        "Virtual machines",
+        "Virtual machine disks",
+        Keep,
+        "each one is a whole computer",
+    ),
+    (
+        "/var/lib/vz/dump",
+        "Virtual machines",
+        "Virtual machine backups",
+        Data,
+        "check that newer ones exist",
+    ),
+    (
+        "/var/lib/vz/template",
+        "Virtual machines",
+        "Install images and templates",
+        Download,
+        "only needed to make new machines",
+    ),
     ("/var/lib/postgresql", "Databases", "PostgreSQL", Keep, "live data"),
     ("/var/lib/mysql", "Databases", "MySQL or MariaDB", Keep, "live data"),
     ("/var/lib/mongodb", "Databases", "MongoDB", Keep, "live data"),
     ("/var/lib/redis", "Databases", "Redis", Keep, "live data"),
-    ("~/.local/share/Trash", "Home folders", "Trash", Data, "deleted files that can still be restored"),
-    ("~/.Trash", "Home folders", "Trash", Data, "deleted files that can still be restored"),
+    (
+        "~/.local/share/Trash",
+        "Home folders",
+        "Trash",
+        Data,
+        "deleted files that can still be restored",
+    ),
+    (
+        "~/.Trash",
+        "Home folders",
+        "Trash",
+        Data,
+        "deleted files that can still be restored",
+    ),
     ("~/.npm", "Developer caches", "npm cache", Download, "packages"),
     ("~/.cache/yarn", "Developer caches", "Yarn cache", Download, "packages"),
-    ("~/.local/share/pnpm/store", "Developer caches", "pnpm store", Download, "packages, shared with projects"),
+    (
+        "~/.local/share/pnpm/store",
+        "Developer caches",
+        "pnpm store",
+        Download,
+        "packages, shared with projects",
+    ),
     ("~/.cache/pip", "Developer caches", "pip cache", Download, "packages"),
     ("~/.cache/uv", "Developer caches", "uv cache", Download, "packages"),
-    ("~/.cache/go-build", "Developer caches", "Go build cache", Rebuild, "made again by the next build"),
+    (
+        "~/.cache/go-build",
+        "Developer caches",
+        "Go build cache",
+        Rebuild,
+        "made again by the next build",
+    ),
     ("~/go/pkg/mod", "Developer caches", "Go modules", Download, "packages"),
-    ("~/.cargo/registry", "Developer caches", "Cargo packages", Download, "packages"),
-    ("~/.gradle/caches", "Developer caches", "Gradle cache", Download, "packages and build output"),
-    ("~/.m2/repository", "Developer caches", "Maven packages", Data, "may hold packages you built yourself"),
-    ("~/.nuget/packages", "Developer caches", "NuGet packages", Download, "packages"),
-    ("~/.cache/huggingface", "Developer caches", "Hugging Face models", Download, "large downloads"),
-    ("~/.ollama/models", "Developer caches", "Ollama models", Download, "large downloads, except models you made"),
-    ("~/.composer/cache", "Developer caches", "Composer cache", Download, "packages"),
-    ("~/Library/Caches", "Home folders", "App caches", Rebuild, "apps make them again"),
-    ("~/Library/Developer/Xcode/DerivedData", "Developer caches", "Xcode build output", Rebuild, "made again by the next build"),
+    (
+        "~/.cargo/registry",
+        "Developer caches",
+        "Cargo packages",
+        Download,
+        "packages",
+    ),
+    (
+        "~/.gradle/caches",
+        "Developer caches",
+        "Gradle cache",
+        Download,
+        "packages and build output",
+    ),
+    (
+        "~/.m2/repository",
+        "Developer caches",
+        "Maven packages",
+        Data,
+        "may hold packages you built yourself",
+    ),
+    (
+        "~/.nuget/packages",
+        "Developer caches",
+        "NuGet packages",
+        Download,
+        "packages",
+    ),
+    (
+        "~/.cache/huggingface",
+        "Developer caches",
+        "Hugging Face models",
+        Download,
+        "large downloads",
+    ),
+    (
+        "~/.ollama/models",
+        "Developer caches",
+        "Ollama models",
+        Download,
+        "large downloads, except models you made",
+    ),
+    (
+        "~/.composer/cache",
+        "Developer caches",
+        "Composer cache",
+        Download,
+        "packages",
+    ),
+    (
+        "~/Library/Caches",
+        "Home folders",
+        "App caches",
+        Rebuild,
+        "apps make them again",
+    ),
+    (
+        "~/Library/Developer/Xcode/DerivedData",
+        "Developer caches",
+        "Xcode build output",
+        Rebuild,
+        "made again by the next build",
+    ),
 ];
 
 /// Known places on a measured disk, largest first.
@@ -117,7 +327,9 @@ fn item(area: Area, group: &str, name: &str, path: Option<&str>, bytes: u64, saf
 pub async fn docker(link: &Link) -> Vec<Item> {
     const ASK: &str = "system df --format '{{.Type}}|{{.Reclaimable}}' 2>/dev/null";
     let script = format!("docker {ASK} || podman {ASK}; exit 0");
-    link.run(&script).await.map_or_else(|_| Vec::new(), |o| read_docker(&o.out))
+    link.run(&script)
+        .await
+        .map_or_else(|_| Vec::new(), |o| read_docker(&o.out))
 }
 
 fn read_docker(out: &str) -> Vec<Item> {
@@ -126,7 +338,11 @@ fn read_docker(out: &str) -> Vec<Item> {
         let bytes = moult_scan::docker::bytes(free);
         let (name, safety, note) = match kind {
             "Images" => ("Unused images", Download, "no container uses them"),
-            "Containers" => ("Stopped containers", Data, "changes made inside them are lost with them"),
+            "Containers" => (
+                "Stopped containers",
+                Data,
+                "changes made inside them are lost with them",
+            ),
             "Local Volumes" => ("Unused volumes", Data, "may hold databases"),
             "Build Cache" => ("Build cache", Rebuild, "made again by the next build"),
             _ => return None,
@@ -145,8 +361,17 @@ mod tests {
     fn finds_known_places_in_every_home() {
         let mb = 1 << 20;
         let folders = [
-            ("/", 90), ("/home", 30), ("/home/ann", 20), ("/home/ann/.npm", 20), ("/home/bo", 10), ("/home/bo/.npm", 10),
-            ("/root", 5), ("/root/.cache", 5), ("/root/.cache/pip", 5), ("/var", 40), ("/var/log", 40),
+            ("/", 90),
+            ("/home", 30),
+            ("/home/ann", 20),
+            ("/home/ann/.npm", 20),
+            ("/home/bo", 10),
+            ("/home/bo/.npm", 10),
+            ("/root", 5),
+            ("/root/.cache", 5),
+            ("/root/.cache/pip", 5),
+            ("/var", 40),
+            ("/var/log", 40),
         ];
         let folders = folders.map(|(p, n)| (p.to_string(), n * mb));
         let items = known(&Builder::totals("/", &folders, &[], 0));
@@ -160,6 +385,13 @@ mod tests {
     fn unused_volumes_need_a_look() {
         let items = read_docker("Images|1.5GB (80%)\nContainers|0B (0%)\nLocal Volumes|2GB (10%)\nBuild Cache|3GB\n");
         let got: Vec<_> = items.iter().map(|i| (i.name.as_str(), i.safety)).collect();
-        assert_eq!(got, [("Unused images", Download), ("Unused volumes", Data), ("Build cache", Rebuild)]);
+        assert_eq!(
+            got,
+            [
+                ("Unused images", Download),
+                ("Unused volumes", Data),
+                ("Build cache", Rebuild)
+            ]
+        );
     }
 }

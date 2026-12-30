@@ -27,9 +27,25 @@ fn run(data: &[u8], seal: bool) -> Option<Vec<u8>> {
     // fills `out` with `cbData` bytes, which are copied, wiped and freed once.
     unsafe {
         let ok = if seal {
-            CryptProtectData(&input, ptr::null(), &purpose, ptr::null(), ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+            CryptProtectData(
+                &input,
+                ptr::null(),
+                &purpose,
+                ptr::null(),
+                ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
         } else {
-            CryptUnprotectData(&input, ptr::null_mut(), &purpose, ptr::null(), ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+            CryptUnprotectData(
+                &input,
+                ptr::null_mut(),
+                &purpose,
+                ptr::null(),
+                ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
         };
         if ok == 0 || out.pbData.is_null() {
             return None;
@@ -43,7 +59,12 @@ fn run(data: &[u8], seal: bool) -> Option<Vec<u8>> {
 }
 
 pub fn seal(secret: &str) -> Option<String> {
-    Some(run(secret.as_bytes(), true)?.iter().map(|b| format!("{b:02x}")).collect())
+    Some(
+        run(secret.as_bytes(), true)?
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+    )
 }
 
 pub fn open(sealed: &str) -> Option<String> {

@@ -10,13 +10,15 @@ shows what is safe to delete and what it costs to get back.
   files, filling in live), finds dev caches and Docker storage, and cleans build folders
   and caches. A right-click menu opens, recycles or deletes anything. Biggest files can be
   ticked and removed together. Folders show which app they belong to, with its uninstaller.
+- **Drives:** lists fixed, USB and mapped network drives. Network drives are view only (the guard
+  refuses them), and USB drives have no Recycle Bin, so only "Delete for good" is offered.
 - **Docker:** removes build cache, unused images and volumes, and compacts its disk. The
   owner's disk went from 159 to 68 GB in 71 seconds on 2026-12-30, with 38 containers.
 - **Git page:** compares repositories with their live remotes, pushes, and removes synced ones.
 - **Windows page:** shrinks the page file, turns hibernation off, empties the Recycle Bin.
   The first two need an administrator. The owner has used both on their PC.
 - **Network:** adds any server over SSH and shows its disks, folders, biggest files and known
-  caches. View only. Tested on Debian and Alpine containers, not yet on a real server or macOS.
+  caches. View only. Tested on containers and, look-only, on the owner's Proxmox server. Not on macOS.
 - Next: cleaning on servers, if the owner wants it.
 - Private GitHub repository: garethcheyne/moult.
 
@@ -32,7 +34,7 @@ shows what is safe to delete and what it costs to get back.
 - `crates/moult-remote/`: SSH. `link.rs` connects, `access.rs` adds and removes Moult's key (the
   only change it makes to a server), `look.rs` finds disks, `walk.rs` measures with `find` or
   `du`, `known.rs` lists known places, `seal.rs` encrypts keys. `examples/lab.rs` tries it all
-  against a throwaway server.
+  against a throwaway server; `examples/peek.rs` measures a real one without adding a key.
 - `src-tauri/src/network.rs` keeps the servers in `devices.json`, beside `settings.json`.
 - `src-tauri/`: the window and its commands. Settings: `settings.json` in the app's
   config folder (`%APPDATA%\local.moult.desktop`).

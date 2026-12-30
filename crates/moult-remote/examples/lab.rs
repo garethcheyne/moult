@@ -41,9 +41,16 @@ async fn main() -> Result<(), String> {
     let disk = found.disks.iter().find(|d| d.path == "/").ok_or("no root disk")?;
     let start = std::time::Instant::now();
     for full in [found.full, false] {
-        let tree = walk(&link, &disk.path, full, &Progress::default(), |_, _| {}).await?.ok_or("cancelled")?;
+        let tree = walk(&link, &disk.path, full, &Progress::default(), |_, _| {})
+            .await?
+            .ok_or("cancelled")?;
         let top = tree.list(std::path::Path::new("/srv/data"), 9).ok_or("no /srv/data")?;
-        println!("full {full}: {} MB in {:?}, unreadable {}", tree.bytes() >> 20, start.elapsed(), tree.map("/".as_ref()).unwrap().unreadable);
+        println!(
+            "full {full}: {} MB in {:?}, unreadable {}",
+            tree.bytes() >> 20,
+            start.elapsed(),
+            tree.map("/".as_ref()).unwrap().unreadable
+        );
         for c in top.children {
             println!("  {:?} {} MB, {} files", c.path, c.bytes >> 20, c.files);
         }
@@ -53,10 +60,16 @@ async fn main() -> Result<(), String> {
     }
     let stop = Progress::default();
     stop.cancel();
-    println!("cancelled: {}", walk(&link, "/", found.full, &stop, |_, _| {}).await?.is_none());
+    println!(
+        "cancelled: {}",
+        walk(&link, "/", found.full, &stop, |_, _| {}).await?.is_none()
+    );
     println!("docker items {}", docker(&link).await.len());
     link.close().await;
     remove(&device).await?;
-    println!("after removal: {}", Link::open(&device).await.err().unwrap_or("STILL ACCEPTED".into()));
+    println!(
+        "after removal: {}",
+        Link::open(&device).await.err().unwrap_or("STILL ACCEPTED".into())
+    );
     Ok(())
 }

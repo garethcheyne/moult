@@ -23,6 +23,7 @@ A full review of what Moult deletes, and what it says before it does.
 - Pressing Escape twice no longer hides a window that is still working.
 - Old temporary files are judged by when they arrived on this PC, so something you just unpacked isn't "old".
 - User profiles names OneDrive and other unusual folders before you remove someone.
+- Moult opens straight away after it was stopped by force. Before, it could fail to start for a while without saying why.
 
 ## [2026.12.30.3]
 

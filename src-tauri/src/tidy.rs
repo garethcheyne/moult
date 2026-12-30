@@ -3,6 +3,7 @@
 //! small prompt if there is enough to be worth it. It never deletes anything by itself.
 
 use std::{
+    path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -112,15 +113,32 @@ pub fn open(app: &AppHandle, page: Option<&str>) -> tauri::Result<()> {
         return w.set_focus();
     }
     let config = &app.config().app.windows[0];
-    let mut window = WebviewWindowBuilder::from_config(app, config)?;
-    if let Some(page) = page {
-        window = window.initialization_script(format!("window.moultPage = '{page}'"));
-    }
-    if let Some(dir) = portable::folder() {
-        window = window.data_directory(dir.join("window"));
-    }
-    window.build()?;
+    let folder = match portable::folder() {
+        Some(dir) => dir.join("window"),
+        None => app.path().app_local_data_dir()?,
+    };
+    or_beside(&folder, |folder| {
+        let mut window = WebviewWindowBuilder::from_config(app, config)?.data_directory(folder);
+        if let Some(page) = page {
+            window = window.initialization_script(format!("window.moultPage = '{page}'"));
+        }
+        window.build()
+    })?;
     Ok(())
+}
+
+/// Makes a window that keeps its browser files in `folder`, or in another beside them if that is
+/// taken. After Moult is stopped by force, WebView2 can hold a folder for a minute and refuse a new
+/// window, so Moult wouldn't start. Nothing of the user's is kept there.
+pub fn or_beside<T>(folder: &Path, make: impl Fn(PathBuf) -> tauri::Result<T>) -> tauri::Result<T> {
+    let mut made = make(folder.to_path_buf());
+    for n in 2..=6 {
+        if !matches!(made, Err(tauri::Error::Runtime(_))) {
+            break;
+        }
+        made = make(folder.join(format!("window-{n}")));
+    }
+    made
 }
 
 /// The look at sign-in. Leaves no window and no process behind unless there is something to say.

@@ -145,13 +145,15 @@ pub fn open(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         Some(dir) => dir.join("window-admin"),
         None => app.path().app_local_data_dir()?.join("admin"),
     };
-    WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::default())
-        .initialization_script("window.moultPage = 'users'")
-        .title("Moult: user profiles, as administrator")
-        .inner_size(980.0, 720.0)
-        .min_inner_size(640.0, 480.0)
-        .data_directory(data)
-        .build()?;
+    crate::tidy::or_beside(&data, |data| {
+        WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::default())
+            .initialization_script("window.moultPage = 'users'")
+            .title("Moult: user profiles, as administrator")
+            .inner_size(980.0, 720.0)
+            .min_inner_size(640.0, 480.0)
+            .data_directory(data)
+            .build()
+    })?;
     Ok(())
 }
 

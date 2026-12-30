@@ -285,3 +285,14 @@ export const WORTH = 2 ** 30
 /** A build folder in a project nobody has touched for a while. The same choice as `unused` in tidy.rs. */
 export const unused = (i: Item, months: number, now = Date.now()) =>
   i.area === 'build' && easy(i) && canAdd(i) && i.lastActive !== null && now - i.lastActive > months * 2_627_000_000
+
+/** Someone who has signed in to this PC. */
+export type User = {
+  sid: string; name: string; folder: string; account: 'local' | 'work' | 'missing'; admin: boolean
+  lastUsed: number | null
+  /** Why nothing of theirs can be removed. */
+  locked: string | null
+  /** Why their account must stay, even if their files go. */
+  keepAccount: string | null
+}
+export type UserSize = { bytes: number; personal: [string, number][]; unreadable: number }

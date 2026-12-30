@@ -6,6 +6,7 @@
 //! - Links are removed, never followed.
 //! - Anything else the user picks by hand goes through `guard`, which refuses
 //!   places Windows, programs or Docker need.
+//! - Other users of this PC only go through `users`, which has Windows remove them.
 //! - Servers have a guard and commands of their own, in `server`.
 
 #[cfg(windows)]
@@ -17,6 +18,8 @@ pub mod memory;
 pub mod server;
 #[cfg(windows)]
 pub mod shell;
+#[cfg(windows)]
+pub mod users;
 
 use std::{
     env, fs, io,

@@ -13,6 +13,7 @@ pub mod repos;
 pub mod rules;
 pub mod size;
 mod tree;
+pub mod users;
 
 use std::{
     path::PathBuf,

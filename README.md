@@ -30,6 +30,8 @@ Moult is free. If it saves you time or space, you can buy me a coffee:
   Desktop's virtual disk. Remove what you don't need, then compact the disk: Moult stops
   Docker, shrinks the disk and starts everything again.
 - **Windows:** the page file, hibernation file and Recycle Bin, with safe ways to shrink them.
+- **User profiles:** removes people who no longer use the PC. Windows does the removing, so its records,
+  their files and their local account go together. Needs an administrator.
 - **Apps:** folders show which app they belong to, with a link to its uninstaller.
 - **Clean:** tick items, review them, then delete.
 - **Right-click** anything to open it in Explorer, copy its path, move it to the Recycle

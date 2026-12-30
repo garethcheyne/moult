@@ -13,6 +13,9 @@ shows what is safe to delete and what it costs to get back.
 - **Dashboard:** the first page. Physical disks, network mounts and servers are kept apart, as the owner asked.
 - **Old projects** (`Tidy.tsx`, `tidy.rs`): build folders in projects untouched for 1 to 12 months. An optional
   sign-in check (`--tidy`, in the user's Run key) asks at most once a week, for 1 GB or more. It only asks.
+- **User profiles** (Other tools): removes people who left, through Windows' `DeleteProfile`, then `NetUserDel`
+  for local accounts. Only `moult.exe --users`, a separate administrator window, can remove. Its real test makes
+  and removes users, so it runs only on GitHub's throwaway PC (`MOULT_USER_TEST=1`), never on the owner's.
 - **Settings:** built-in rules can be turned off, and the user adds folders or names to treat as build output.
 - **Portable copy:** the same program with `portable.txt` beside it (`portable.rs`). Settings go in `Moult data`
   there. No sign-in check, and no self-update: it opens the download page.
@@ -49,6 +52,7 @@ shows what is safe to delete and what it costs to get back.
   the places it always refuses. `docker.rs` runs Docker's commands and the compact steps,
   `compact.rs` shrinks a virtual disk, `memory.rs` changes page file and hibernation.
   `server.rs` deletes on servers. `examples/server_lab.rs` tries it, and only connects to this PC.
+- `crates/moult-scan/src/users.rs` lists users and decides who is locked; `crates/moult-clean/src/users.rs` removes.
 - `crates/moult-remote/`: SSH. `link.rs` connects, `access.rs` adds and removes Moult's key (the
   only change this crate makes to a server), `look.rs` finds disks, `walk.rs` measures with `find` or
   `du`, `known.rs` lists known places, `seal.rs` encrypts keys. `examples/lab.rs` tries it all
@@ -94,6 +98,9 @@ shows what is safe to delete and what it costs to get back.
 - node_modules files hard-linked to the pnpm store count once, under the store.
 - A new build folder rule needs a project file beside it, and `true` (Git must ignore it) if the name is common.
   Leave out folders that can hold more than build output; the list is above `RULES` in `projects.rs`.
+- Never delete a user's folder by hand: Windows' record would stay, and break their next sign-in. Anyone signed
+  in, running a service, damaged or outside `C:\Users` is locked, and is looked up again just before removal.
+- Moult's main window never runs as administrator.
 - Every build folder must pass `guard::check` just before deletion, as the user's own rules can name any folder.
 - Committed files, or a common name such as `build` that Git doesn't ignore, always mean
   "Check first". Volumes are never added in bulk.

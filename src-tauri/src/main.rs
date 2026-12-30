@@ -11,6 +11,7 @@ mod rules;
 mod sync;
 mod tidy;
 mod update;
+mod users;
 mod windows;
 
 use std::{
@@ -202,19 +203,25 @@ fn with_updates<T>(progress: &Progress, every: Duration, send: impl Fn(u64) + Se
 }
 
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+    let asked = |flag: &str| std::env::args().any(|a| a == flag);
+    let mut builder = tauri::Builder::default();
+    // The administrator's window sits beside the ordinary one.
+    if !asked(users::FLAG) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|a| a == tidy::FLAG) {
                 let _ = tidy::open(app, None);
             }
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(App::default())
-        .setup(|app| {
-            let args: Vec<String> = std::env::args().collect();
-            if args.iter().any(|a| a == tidy::FLAG) {
-                tidy::look(app.handle().clone(), !args.iter().any(|a| a == "--now"));
+        .setup(move |app| {
+            if asked(users::FLAG) {
+                users::open(app.handle())?;
+            } else if asked(tidy::FLAG) {
+                tidy::look(app.handle().clone(), !asked("--now"));
             } else {
                 tidy::open(app.handle(), None)?;
             }
@@ -288,7 +295,11 @@ fn main() {
             update::set_auto_update,
             update::check_update,
             update::install_update,
-            update::open_download
+            update::open_download,
+            users::pc_users,
+            users::open_users,
+            users::user_size,
+            users::remove_users
         ])
         .run(tauri::generate_context!())
         .expect("could not start Moult");

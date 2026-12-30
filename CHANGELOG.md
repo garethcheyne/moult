@@ -11,6 +11,7 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 - Old projects: finds build folders in projects you haven't touched for 1, 3, 6 or 12 months. It can check when you sign in to Windows and ask you about them. It never deletes by itself.
 - Settings: turn any built-in rule off, and add your own folders or folder names to treat as build output.
 - Build folders and caches for many more languages and tools, including C and C++, PHP, Go, Swift, Flutter, Scala, Elixir, Haskell, Zig, Unity, Unreal and Godot.
+- User profiles: removes people who no longer use a PC, with their files, settings and local account, the way Windows does it. Needs an administrator.
 - A portable copy: unpack the zip and run it, with nothing to install.
 
 ### Improved

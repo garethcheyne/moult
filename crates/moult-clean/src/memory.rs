@@ -1,11 +1,15 @@
 //! Changes how much disk Windows sets aside for memory. Both need an
 //! administrator, so Windows asks. `Ok(false)` means that was refused.
 
-use std::{env, os::windows::ffi::OsStrExt, path::PathBuf};
+use std::{
+    env,
+    os::windows::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
 
 use moult_scan::memory::{read, windows_drive, Sizing, AUTOMATIC, KEY, SLIM_START};
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED},
+    Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED, HANDLE},
     System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE},
     UI::{
         Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW},
@@ -46,8 +50,33 @@ fn reg_args(value: &str) -> String {
 /// Runs a Windows tool as administrator, out of sight, and waits for it.
 fn as_admin(tool: &str, args: &str, window: isize) -> Result<bool, String> {
     let root = env::var_os("SystemRoot").ok_or("Windows’ folder wasn’t found.")?;
+    let Some(process) = launch(&PathBuf::from(root).join("System32").join(tool), args, SW_HIDE, window)? else {
+        return Ok(false);
+    };
+    let mut code = 1;
+    // SAFETY: `process` keeps the handle open until the end.
+    unsafe {
+        WaitForSingleObject(process.0, INFINITE);
+        GetExitCodeProcess(process.0, &mut code);
+    }
+    match code {
+        0 => Ok(true),
+        n => Err(format!("Windows refused the change ({tool} code {n}).")),
+    }
+}
+
+pub(crate) struct Process(HANDLE);
+impl Drop for Process {
+    fn drop(&mut self) {
+        // SAFETY: the handle is ours, and is closed once.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// Starts a program as administrator. `None` if the user or Windows said no.
+pub(crate) fn launch(program: &Path, args: &str, show: i32, window: isize) -> Result<Option<Process>, String> {
     let wide = |s: &std::ffi::OsStr| -> Vec<u16> { s.encode_wide().chain([0]).collect() };
-    let file = wide(PathBuf::from(root).join("System32").join(tool).as_os_str());
+    let file = wide(program.as_os_str());
     let (verb, args) = (wide("runas".as_ref()), wide(args.as_ref()));
     // SAFETY: an all-zero value is valid for this plain C struct.
     let mut run: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
@@ -57,26 +86,16 @@ fn as_admin(tool: &str, args: &str, window: isize) -> Result<bool, String> {
     run.lpVerb = verb.as_ptr();
     run.lpFile = file.as_ptr();
     run.lpParameters = args.as_ptr();
-    run.nShow = SW_HIDE;
+    run.nShow = show;
     // SAFETY: every string ends in a null and outlives the call.
     if unsafe { ShellExecuteExW(&mut run) } == 0 {
         // SAFETY: reads this thread's last error.
         return match unsafe { GetLastError() } {
-            ERROR_CANCELLED => Ok(false),
-            n => Err(format!("Windows couldn’t start {tool} (code {n}).")),
+            ERROR_CANCELLED => Ok(None),
+            n => Err(format!("Windows couldn’t start {} (code {n}).", program.display())),
         };
     }
-    let mut code = 1;
-    // SAFETY: the process handle is ours, and is closed once.
-    unsafe {
-        WaitForSingleObject(run.hProcess, INFINITE);
-        GetExitCodeProcess(run.hProcess, &mut code);
-        CloseHandle(run.hProcess);
-    }
-    match code {
-        0 => Ok(true),
-        n => Err(format!("Windows refused the change ({tool} code {n}).")),
-    }
+    Ok(Some(Process(run.hProcess)))
 }
 
 #[cfg(test)]

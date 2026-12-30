@@ -17,6 +17,7 @@ import { HELP_TABS, HelpPage, type HelpTab } from './pages/Help'
 import { ServerPage } from './pages/Server'
 import { SETTINGS_TABS, SettingsPage, type SettingsTab } from './pages/Settings'
 import { TidyPage, type TidySettings } from './pages/Tidy'
+import { UsersPage } from './pages/Users'
 import { WindowsPage } from './pages/Windows'
 import { Mark } from './parts/Mark'
 import { Menu, actionsFor, menuAt, type MenuAt, type Target } from './parts/Menu'
@@ -25,15 +26,18 @@ import { useScan } from './scan'
 import { useUpdates } from './updates'
 
 /** `drive` and `server` show whichever one is chosen. The rest are about the whole PC. */
-type Page = 'home' | 'caches' | 'drive' | 'server' | 'git' | 'docker' | 'windows' | 'tidy' | 'settings' | 'help'
+type Page = 'home' | 'caches' | 'drive' | 'server' | 'git' | 'docker' | 'windows' | 'users' | 'tidy' | 'settings' | 'help'
 type Tab = 'folders' | 'files'
 const TABS: [Tab, string][] = [['folders', 'Folders'], ['files', 'Biggest files']]
-const TOOLS: [Page, string, string][] = [
+const CLEAN: [Page, string, string][] = [
   ['caches', 'Dev caches', 'Package caches and build folders on this PC'],
   ['tidy', 'Old projects', 'Build folders in projects you’ve stopped working on'],
   ['docker', 'Docker', 'Images, volumes and build cache'],
   ['git', 'Git', 'Your repositories, compared with their live remotes'],
-  ['windows', 'Windows', 'Space Windows keeps for itself'],
+]
+const OTHER: [Page, string, string][] = [
+  ['windows', 'Windows files', 'Space Windows keeps for itself'],
+  ['users', 'User profiles', 'People who have signed in to this PC, and what they left behind'],
 ]
 const about = (d: Drive) => d.label || (d.kind === 'network' ? 'Network' : d.kind === 'removable' ? 'USB' : '')
 
@@ -112,7 +116,7 @@ export function App() {
   }
 
   const device = page === 'server' ? devices.find((d) => d.id === deviceId) : undefined
-  const tool = TOOLS.find(([p]) => p === page)
+  const tool = [...CLEAN, ...OTHER].find(([p]) => p === page)
   const network = drive.kind === 'network'
   const system = info.drives.find((d) => d.kind === 'fixed') ?? drive
   const used = drive.total - drive.free
@@ -125,6 +129,7 @@ export function App() {
         setTidy={(t) => void invoke('set_tidy', { on: t.on, months: t.months }).then(() => setTidy(t), report)} />
     }
     if (page === 'windows') return <WindowsPage drive={system.name} version={version} emptyBin={emptyBin(system.name)} busy={busy} />
+    if (page === 'users') return <UsersPage />
     if (page === 'caches') return <CachesPage items={caches} scanning={s.scanning} roots={info.roots} {...ctx} />
     if (!version) {
       return <p className="dim">{!drive.total ? `${drive.name} isn’t answering. Turn on the computer or storage box it’s on, then scan again.` : walking ? `Opening ${drive.name}…` : `${drive.name} hasn’t been measured. Scan again to see its folders.`}</p>
@@ -140,10 +145,10 @@ export function App() {
     <>
       <main>
         {tool
-          ? <Header title={tool[1]} about={tool[2]} status={page === 'git' ? git.checking && `Asking each remote, ${git.repos.length} done…` : busy && 'Scanning…'}
+          ? <Header title={tool[1]} about={tool[2]} status={page === 'users' ? '' : page === 'git' ? git.checking && `Asking each remote, ${git.repos.length} done…` : busy && 'Scanning…'}
               action={page === 'git'
                 ? <>{chooseFolders}<button disabled={git.checking} onClick={() => void git.check()}>Compare again</button></>
-                : <>{page === 'caches' && chooseFolders}<button disabled={busy} onClick={rescan}>Scan again</button></>} />
+                : page !== 'users' && <>{page === 'caches' && chooseFolders}<button disabled={busy} onClick={rescan}>Scan again</button></>} />
           : <Header title={drive.name} tabs={TABS} tab={tab} onTab={setTab}
               about={[about(drive), drive.total ? `${size(drive.free)} free of ${size(drive.total)}` : 'Not connected', network && 'view only'].filter(Boolean).join(' · ')}
               status={busy && `Scanning, ${(walking?.files || found.files).toLocaleString()} files`}
@@ -157,6 +162,7 @@ export function App() {
       <footer>
         {ownBar ? <div className="bar-slot" ref={setBar} />
           : page === 'windows' ? <span>Windows asks for an administrator before the page file or hibernation changes.</span>
+          : page === 'users' ? <span>Moult removes users only in its administrator window.</span>
           : network && page === 'drive' ? <span>View only. Moult doesn’t delete from network drives.</span>
           : chosen.length ? (
             <>
@@ -175,13 +181,16 @@ export function App() {
       </footer>
     </>
   )
+  const toolButton = ([p, name]: [Page, string, string]) => <button key={p} className="drive" aria-pressed={page === p} onClick={() => setPage(p)}><b>{name}</b></button>
   return (
     <div id="app" onContextMenu={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault() }}>
       <nav aria-label="Pages">
         <div className="brand"><Mark /><span>Moult<small>git rid of it</small></span></div>
         <button className="drive" aria-pressed={page === 'home'} onClick={() => setPage('home')}><b>Dashboard</b></button>
         <h3>Clean up</h3>
-        {TOOLS.map(([p, name]) => <button key={p} className="drive" aria-pressed={page === p} onClick={() => setPage(p)}><b>{name}</b></button>)}
+        {CLEAN.map(toolButton)}
+        <h3>Other tools</h3>
+        {OTHER.map(toolButton)}
         <h3>Disks, free space</h3>
         {info.drives.filter((d) => d.kind !== 'network').map((d) => (
           <button key={d.name} className="drive" title={d.total ? `${d.name} ${about(d)}, ${size(d.free)} free of ${size(d.total)}` : `${d.name} isn’t connected`} aria-pressed={page === 'drive' && d === drive} onClick={() => { setPage('drive'); setDriveName(d.name) }}>

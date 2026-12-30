@@ -297,3 +297,6 @@ input[type='radio']:checked { border: 6px solid var(--rebuild); }
 .ask svg { flex: none; width: 54px; }
 .ask h1 { margin-bottom: 6px; font-size: 26px; }
 .prompt .first { margin-right: auto; margin-left: -16px; color: var(--dim); }
+
+/* The administrator's window for removing users: no menu, so one column. */
+#app.solo { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }

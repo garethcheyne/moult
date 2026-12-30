@@ -52,7 +52,6 @@ const js = (name, from) => {
 for (const d of [...Object.keys(own.dependencies), 'simple-icons']) js(d, process.cwd())
 
 found.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
-writeFileSync('src/licences.json', JSON.stringify({ parts: found, texts }))
 const line = '='.repeat(78)
 writeFileSync('THIRD-PARTY-LICENCES.txt', [
   'Open source software in Moult. Each part is under the licence named beside it.\n',

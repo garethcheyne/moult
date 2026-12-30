@@ -139,4 +139,4 @@ keep a backup of it. A fork needs its own key and its own address there.
 
 © 2026 err403.com. Open source under the MIT licence: see [LICENSE.txt](LICENSE.txt). The other
 software in Moult keeps its own licences, listed in
-[THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt) and in the app under Help.
+[THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt), which is installed with it.

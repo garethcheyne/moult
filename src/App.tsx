@@ -184,7 +184,7 @@ export function App() {
         <button className="plain last" aria-pressed={page === 'help'} onClick={() => setPage('help')}>Help and about</button>
       </nav>
       {page === 'help'
-        ? <main><Header title="Help" about="How Moult works, and what it’s made of" tabs={HELP_TABS} tab={helpTab} onTab={setHelpTab} /><HelpPage tab={helpTab} updates={updates} onUpdate={() => setDialog('update')} /></main>
+        ? <main><Header title="Help" about="How Moult works, updates and licence" tabs={HELP_TABS} tab={helpTab} onTab={setHelpTab} /><HelpPage tab={helpTab} updates={updates} onUpdate={() => setDialog('update')} /></main>
         : device
         ? <ServerPage key={device.id} device={device} ctx={ctx} onChanged={(d) => setDevices((l) => l.map((x) => (x.id === d.id ? d : x)))} onRemoved={() => {
             setDevices((l) => l.filter((d) => d.id !== device.id))

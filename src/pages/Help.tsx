@@ -1,16 +1,15 @@
 import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { LABEL, shown, type Safety } from '../model'
 import { Label } from '../parts/ui'
-import { Named, Table } from '../parts/Table'
 import type { Updates } from '../updates'
 
-export type HelpTab = 'guide' | 'about' | 'licences'
-export const HELP_TABS: [HelpTab, string][] = [['guide', 'Guide'], ['about', 'About'], ['licences', 'Open source licences']]
+export type HelpTab = 'guide' | 'about'
+export const HELP_TABS: [HelpTab, string][] = [['guide', 'Guide'], ['about', 'About']]
 
 type AboutProps = { updates: Updates; onUpdate: () => void }
 export function HelpPage({ tab, ...about }: { tab: HelpTab } & AboutProps) {
-  return tab === 'guide' ? <Guide /> : tab === 'about' ? <About {...about} /> : <Licences />
+  return tab === 'guide' ? <Guide /> : <About {...about} />
 }
 
 const MEANING: Record<Safety, string> = {
@@ -88,38 +87,7 @@ function About({ updates: u, onUpdate }: AboutProps) {
       <h2 className="group">Licence</h2>
       <p>© 2026 err403.com. Moult is open source under the MIT licence: you may use, change and share it, as long as you keep the licence with it.</p>
       <p>It comes without any warranty, so check what you delete and keep backups. The full licence is in LICENSE.txt, where Moult is installed.</p>
-      <p>It’s built with other open source software. Those parts keep their own licences, listed under Open source licences.</p>
-    </div>
-  )
-}
-
-type Part = { name: string; version: string; licence: string; texts: number[] }
-
-function Licences() {
-  const [list, setList] = useState<{ parts: Part[]; texts: string[] } | null>(null)
-  const [query, setQuery] = useState('')
-  // Large, so it's only loaded when someone looks.
-  useEffect(() => void import('../licences.json').then((m) => setList(m.default)), [])
-  if (!list) return <p className="note">Opening the list…</p>
-  const q = query.trim().toLowerCase()
-  const shown = list.parts.filter((p) => `${p.name} ${p.licence}`.toLowerCase().includes(q))
-  return (
-    <div>
-      <div className="top">
-        <h2>{list.parts.length} open source parts</h2>
-        <input type="search" aria-label="Search parts" placeholder="Search names or licences" value={query} onChange={(e) => setQuery(e.target.value)} />
-      </div>
-      <Table label="Open source parts" rows={shown} id={(p) => `${p.name} ${p.version}`} columns={[
-        {
-          title: 'Name', sort: (p) => p.name.toLowerCase(),
-          cell: (p) => p.texts.length
-            ? <details className="licence"><summary>{p.name}</summary>{p.texts.map((t) => <pre key={t}>{list.texts[t]}</pre>)}</details>
-            : <Named name={p.name} notes={['It names its licence but includes no copy of it']} />,
-        },
-        { title: 'Version', width: 130, cell: (p) => p.version },
-        { title: 'Licence', width: 260, sort: (p) => p.licence, cell: (p) => p.licence },
-      ]} />
-      {!shown.length && <p className="note">Nothing matches. Clear the search.</p>}
+      <p>It’s built with other free, open source software, mostly under the MIT and Apache licences. Those are in THIRD-PARTY-LICENCES.txt beside it.</p>
     </div>
   )
 }

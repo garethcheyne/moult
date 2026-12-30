@@ -6,6 +6,9 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+### Improved
+- Help is shorter: the long list of open source parts is gone. Their licences are in a file installed beside Moult.
+
 ## [2026.12.30.1]
 
 The first release.

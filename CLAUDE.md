@@ -23,9 +23,11 @@ shows what is safe to delete and what it costs to get back.
   build cache, and picked files or folders. Tested only on throwaway Debian, Alpine and Docker
   containers. Proxmox hosts, storage boxes and anything but Linux stay view only.
 - **Installer:** branded, shows `LICENSE.txt`, and installs it with the open source licences.
-- **Help page:** a guide, About, and every open source licence.
+- **Help page:** a guide and About. The owner doesn't want every open source part listed in the app;
+  `THIRD-PARTY-LICENCES.txt`, installed beside it, must stay because those licences require it.
 - **Updates:** Moult looks for a newer release when it starts, and installs it when the user agrees.
   Tested on a local server with test-named copies, including a corrupt and a mislabelled update.
+  The first release, 2026.12.30.1, came out on 2026-12-30 and is installed on the owner's PC.
 - GitHub repository: garethcheyne/moult. The owner agreed to make it public on 2026-12-30, so
   nothing personal goes in it.
 
@@ -54,7 +56,7 @@ shows what is safe to delete and what it costs to get back.
   the owner doesn't want their name shown.
 - `.github/workflows/release.yml` makes a release, with `scripts/version.mjs` for versions and notes.
   `CHANGELOG.md` has the notes. `src-tauri/src/update.rs` and `src/updates.ts` are the app's side.
-- `scripts/licences.mjs` writes `src/licences.json` and `THIRD-PARTY-LICENCES.txt`. Run it after
+- `scripts/licences.mjs` writes `THIRD-PARTY-LICENCES.txt`. Run it after
   changing dependencies. `scripts/icon.py` builds `icon.ico`.
 - `design/banner/`: the README banner, `banner.html` rendered to `banner.png`.
 - `design/installer/`: the installer artwork as HTML. The bitmaps are in `src-tauri/installer/`.
@@ -69,6 +71,7 @@ shows what is safe to delete and what it costs to get back.
 - `pnpm tauri dev`: run it. `pnpm release`: installer. Plain `tauri build` puts
   the builder's Windows user name in the program.
 - `gh workflow run release.yml`: publish a release. Add `-f publish=false` to only test and build.
+  Don't push to `main` while it runs: its last step pushes there and would fail.
 - `cargo test --workspace`, `pnpm test`, `cargo clippy --workspace --all-targets`.
 - `cargo run -p moult-scan --example report`: the scan as text, without the window.
 

@@ -228,8 +228,6 @@ details > summary { cursor: pointer; }
 .help details { background: var(--panel); border-radius: 12px; }
 .help summary { padding: 12px 16px; font-weight: 600; }
 .help details > div { display: grid; gap: 10px; padding: 0 16px 16px 34px; }
-.licence summary { font-weight: 600; }
-.licence pre { margin: 10px 0 0; padding: 12px; max-height: 340px; overflow: auto; background: var(--deep); border-radius: 8px; font-size: 12.5px; white-space: pre-wrap; }
 nav { grid-area: 1 / 1; }
 .note + table { margin-top: 18px; }
 .drive.update { margin-top: auto; background: var(--rebuild); color: #06262b; }

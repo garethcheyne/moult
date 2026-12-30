@@ -229,7 +229,11 @@ fn main() {
             network::open_device,
             network::scan_device,
             network::cancel_device,
-            network::device_items
+            network::device_items,
+            network::allow_cleaning,
+            network::device_why_not,
+            network::plan_device,
+            network::clean_device
         ])
         .run(tauri::generate_context!())
         .expect("could not start Moult");

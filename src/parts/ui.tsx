@@ -18,7 +18,7 @@ export type Ctx = {
   clean: (items: Item[]) => void
   /** The left and right of the bottom bar, for a page with its own actions. */
   bar: HTMLElement | null
-  /** Set for a server's disk, which can only be looked at: its name among the measured disks. */
+  /** Set for a server's disk: its name among the measured disks. */
   place?: string
 }
 

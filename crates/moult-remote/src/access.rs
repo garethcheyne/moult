@@ -1,4 +1,4 @@
-//! Adds and removes Moult's own key. The only code that changes a server.
+//! Adds and removes Moult's own key. Deleting is in `moult-clean`.
 
 use russh::keys::{key::safe_rng, ssh_key::LineEnding, Algorithm, PrivateKey};
 
@@ -30,6 +30,7 @@ pub async fn add(id: String, name: &str, server: &Server, host_key: &str, login:
         host_key: host_key.into(),
         public_key: public.clone(),
         sealed_key: seal::seal(&secret).ok_or("Windows couldn’t encrypt the new key, so nothing was added.")?,
+        cleaning: false,
     };
 
     let added = link.run(&add_script(&public)).await?;

@@ -42,7 +42,9 @@ const TOPICS: [string, ReactNode][] = [
   ['Docker', <p>Removing images or build cache frees space inside Docker’s virtual disk, not in Windows. Remove what you don’t need, then <b>Compact</b> once. Docker stops while that runs, and Moult starts it and your containers again afterwards.</p>],
   ['Servers', <>
     <p>Add any server you can reach over SSH. You sign in once with a password or key file, which isn’t saved. Moult then adds a key of its own to that account and uses that.</p>
-    <p>The key can do whatever that account can do, so use an account you’re happy with. Moult itself only looks. Removing the server from Moult takes the key off again.</p>
+    <p>The key can do whatever that account can do, so use an account you’re happy with. Removing the server from Moult takes the key off again.</p>
+    <p>Moult only looks until you choose <b>Allow cleaning</b> on that server. You can then tick caches or files, or right-click a folder. Moult shows the exact commands and asks for the server’s name before it deletes, and nothing comes back afterwards.</p>
+    <p>It refuses system folders, databases, container storage, keys, other disks, and anything a program has open. An account that isn’t the administrator can’t see what other people’s programs have open. Proxmox hosts, storage boxes and macOS stay view only.</p>
   </>],
   ['Why the numbers may differ from Explorer', <p>Moult counts the space files take up on the disk. Files with several names count once, and online-only OneDrive files count as nothing. Folders that Windows keeps closed appear as “Protected by Windows”.</p>],
 ]

@@ -268,6 +268,21 @@ const PLACES: &[(&str, &str, &str, Safety, &str)] = &[
     ),
 ];
 
+/// The name and label of a known place, from its path alone.
+pub fn which(path: &str) -> Option<(&'static str, Safety)> {
+    let home = |h: &str| {
+        let user = ["/home/", "/Users/", "/var/home/"]
+            .iter()
+            .find_map(|p| h.strip_prefix(p));
+        h == "/root" || h == "/var/root" || user.is_some_and(|u| !u.is_empty() && !u.contains('/'))
+    };
+    let hit = PLACES.iter().find(|(place, ..)| match place.strip_prefix('~') {
+        Some(rest) => path.strip_suffix(rest).is_some_and(home),
+        None => path == *place,
+    });
+    hit.map(|(_, _, name, safety, _)| (*name, *safety))
+}
+
 /// Known places on a measured disk, largest first.
 pub fn known(tree: &Tree) -> Vec<Item> {
     // On macOS everything of the user's sits below this.
@@ -313,7 +328,7 @@ fn item(area: Area, group: &str, name: &str, path: Option<&str>, bytes: u64, saf
         path: path.map(Into::into),
         bytes,
         safety,
-        // Servers are view only.
+        // Looking never offers to delete. `moult_clean::server::offer` does.
         clean: Clean::No,
         note,
         command: None,
@@ -337,7 +352,11 @@ fn read_docker(out: &str) -> Vec<Item> {
         let (kind, free) = l.trim().split_once('|')?;
         let bytes = moult_scan::docker::bytes(free);
         let (name, safety, note) = match kind {
-            "Images" => ("Unused images", Download, "no container uses them"),
+            "Images" => (
+                "Unused images",
+                Download,
+                "no container uses them. Images made on this server must be built again",
+            ),
             "Containers" => (
                 "Stopped containers",
                 Data,
@@ -379,6 +398,22 @@ mod tests {
         assert_eq!(got, ["/var/log", "/home/ann/.npm", "/home/bo/.npm", "/root/.cache/pip"]);
         assert!(items[1].note.ends_with("in ann’s home folder"), "{}", items[1].note);
         assert!(items.iter().all(|i| i.clean == Clean::No));
+    }
+
+    #[test]
+    fn a_known_place_must_be_in_a_real_home() {
+        assert_eq!(which("/root/.npm"), Some(("npm cache", Download)));
+        assert_eq!(which("/home/ann/.npm"), Some(("npm cache", Download)));
+        assert_eq!(which("/var/log"), Some(("Logs", Data)));
+        for no in [
+            "/home/.npm",
+            "/home/a/b/.npm",
+            "/srv/.npm",
+            "/var/log/x",
+            "/home/ann/.npm/",
+        ] {
+            assert_eq!(which(no), None, "{no}");
+        }
     }
 
     #[test]

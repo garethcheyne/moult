@@ -44,8 +44,16 @@ Every item has a label:
 ### Servers
 
 Add any server you can reach over SSH, such as Linux, macOS or a storage box. Moult shows its
-disks, folders, biggest files, and known caches and logs. Nothing is installed there and nothing
-can be deleted.
+disks, folders, biggest files, and known caches and logs. Nothing is installed there, and nothing
+can be deleted until you allow it.
+
+**Cleaning** is off for every server until you choose "Allow cleaning". You can then remove caches,
+unused Docker images, build cache, and files or folders you pick. Moult shows the exact commands and
+asks you to type the server's name first. There is no Recycle Bin on a server, so it's final.
+
+It refuses system folders, known databases, container storage, keys, other disks, folders that a
+container uses, and anything a program has open. An account that isn't the administrator can't see
+what other people's programs have open. Proxmox hosts, storage boxes and macOS stay view only.
 
 You sign in once with a password or key file, which isn't saved. Moult then uses a key of its
 own, encrypted for your Windows account. Removing the server from Moult takes that key off again.
@@ -97,7 +105,7 @@ cargo run -p moult-scan --example report -- C:\path\to\projects
 | Folder | Contents |
 |---|---|
 | `crates/moult-scan` | Finds and labels things. Only reads |
-| `crates/moult-clean` | The only code that deletes |
+| `crates/moult-clean` | The only code that deletes, here or on a server |
 | `crates/moult-remote` | Servers over SSH. Changes only its own key there |
 | `src-tauri` | The window and its commands |
 | `src` | The React interface |
@@ -106,7 +114,6 @@ cargo run -p moult-scan --example report -- C:\path\to\projects
 
 ## Not built yet
 
-- Cleaning on servers: they are view only for now
 - Folders that need administrator rights to read
 
 ## Licence

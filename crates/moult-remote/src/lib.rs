@@ -1,8 +1,8 @@
 //! Servers over SSH: signs in, lists their disks and measures what is on them.
 //!
 //! Works with any system that has a POSIX shell, such as Linux, macOS, the BSDs
-//! and most storage boxes. Nothing is installed there, and the commands only
-//! read. The one thing it changes is the line with Moult's own key in
+//! and most storage boxes. Nothing is installed there, and the commands here
+//! only read: deleting is in `moult-clean`. The one thing this changes is the line with Moult's own key in
 //! `~/.ssh/authorized_keys`: see `access.rs`.
 
 mod access;
@@ -15,9 +15,9 @@ mod walk;
 use serde::{Deserialize, Serialize};
 
 pub use access::{add, remove};
-pub use known::{docker, known};
-pub use link::{host_key, HostKey, Link};
-pub use look::{look, Disk, Look};
+pub use known::{docker, known, which};
+pub use link::{host_key, HostKey, Link, Part};
+pub use look::{look, unescape, Disk, Look};
 pub use walk::walk;
 
 /// Where to sign in, and as whom.
@@ -78,10 +78,13 @@ pub struct Device {
     pub public_key: String,
     /// Moult's private key, readable only by this Windows account on this PC.
     sealed_key: String,
+    /// Whether the user lets Moult delete there. Off until they say so.
+    #[serde(default)]
+    pub cleaning: bool,
 }
 
 /// Quotes a value for a POSIX shell.
-fn quote(s: &str) -> String {
+pub fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 

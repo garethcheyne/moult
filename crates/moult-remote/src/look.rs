@@ -29,12 +29,17 @@ pub struct Look {
     /// Whether `find` can list sizes. If not, `du` measures instead.
     #[serde(skip)]
     pub full: bool,
+    /// Why Moult never deletes on this kind of system, if it doesn't.
+    #[serde(rename = "viewOnly")]
+    pub view_only: Option<String>,
 }
 
 const SCRIPT: &str = r#"echo ::system; uname -s; (. /etc/os-release && echo "$PRETTY_NAME") 2>/dev/null
 echo ::name; hostname 2>/dev/null || uname -n
 echo ::user; id -u
 echo ::find; find / -maxdepth 0 -printf 'yes\n' 2>/dev/null
+echo ::kind; if [ -e /etc/pve ] || command -v pveversion >/dev/null 2>&1; then echo proxmox
+elif [ -e /etc/synoinfo.conf ] || [ -e /etc/config/qpkg.conf ] || [ -e /etc/unraid-version ] || command -v midclt >/dev/null 2>&1; then echo box; fi
 echo ::mounts; cat /proc/mounts 2>/dev/null
 echo ::df; df -kPl 2>/dev/null || df -kP 2>/dev/null; echo ::end"#;
 
@@ -73,6 +78,13 @@ fn read(out: &str) -> Option<Look> {
         network,
         admin: part("user").first().is_some_and(|s| s.trim() == "0"),
         full: part("find").first() == Some(&"yes"),
+        view_only: match part("kind").first().map(|s| s.trim()) {
+            Some("proxmox") => Some("This is a Proxmox host, with whole computers on its disks".into()),
+            Some("box") => Some("This is a storage box, which looks after its own files".into()),
+            _ if kernel != "Linux" => Some("Moult can only delete on Linux servers".into()),
+            _ if part("mounts").is_empty() => Some("Moult can’t see how this server’s disks are attached".into()),
+            _ => None,
+        },
     })
 }
 
@@ -199,7 +211,7 @@ fn df_line(line: &str) -> Option<(String, Disk)> {
 }
 
 /// `/proc/mounts` writes a space as `\040`.
-fn unescape(s: &str) -> String {
+pub fn unescape(s: &str) -> String {
     [("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")]
         .iter()
         .fold(s.into(), |s: String, (from, to)| s.replace(from, to))
@@ -243,6 +255,9 @@ overlay 1000 500 400 56% /var/lib/docker/overlay2/a/merged
             ("Debian GNU/Linux 13", true, true)
         );
         assert_eq!(l.disks[1].used, 500 * 1024);
+        assert_eq!(l.view_only, None);
+        let pve = read(&out.replace("::mounts", "::kind\nproxmox\n::mounts")).unwrap();
+        assert!(pve.view_only.is_some());
     }
 
     #[test]
@@ -260,6 +275,7 @@ map auto_home 0 0 0 100% /System/Volumes/Data/home
         let paths: Vec<_> = l.disks.iter().map(|d| d.path.as_str()).collect();
         assert_eq!(paths, ["/System/Volumes/Data", "/"]);
         assert_eq!((l.system.as_str(), l.admin, l.full), ("macOS", false, false));
+        assert!(l.view_only.is_some());
         assert!(read("'sh' is not recognized").is_none());
         assert!(read("").is_none());
     }

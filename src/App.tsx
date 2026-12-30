@@ -177,7 +177,7 @@ export function App() {
       {page === 'help'
         ? <main><Header title="Help" about="How Moult works, and what it’s made of" tabs={HELP_TABS} tab={helpTab} onTab={setHelpTab} /><HelpPage tab={helpTab} /></main>
         : device
-        ? <ServerPage key={device.id} device={device} ctx={ctx} onRemoved={() => {
+        ? <ServerPage key={device.id} device={device} ctx={ctx} onChanged={(d) => setDevices((l) => l.map((x) => (x.id === d.id ? d : x)))} onRemoved={() => {
             setDevices((l) => l.filter((d) => d.id !== device.id))
             setPage('drive')
           }} />

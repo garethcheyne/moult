@@ -3,18 +3,22 @@
 
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use moult_clean::{
+    server::{self, Pick, Step},
+    Outcome, Status,
+};
 use moult_remote::{Device, HostKey, Link, Login, Look, Server};
 use moult_scan::{Item, Progress, Tree};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::{folders::Walked, settings_file, App};
+use crate::{cleaning::Only, folders::Walked, settings_file, App};
 
 /// One change to `devices.json` at a time.
 static FILE: Mutex<()> = Mutex::new(());
@@ -26,6 +30,7 @@ pub struct Shown {
     name: String,
     #[serde(flatten)]
     server: Server,
+    cleaning: bool,
 }
 impl From<&Device> for Shown {
     fn from(d: &Device) -> Shown {
@@ -33,6 +38,7 @@ impl From<&Device> for Shown {
             id: d.id.clone(),
             name: d.name.clone(),
             server: d.server.clone(),
+            cleaning: d.cleaning,
         }
     }
 }
@@ -151,7 +157,8 @@ pub struct Opened {
 #[tauri::command]
 pub async fn open_device(app: AppHandle, id: String) -> Result<Opened, String> {
     let link = Link::open(&find(&app, &id)?).await?;
-    let (look, docker) = (moult_remote::look(&link).await, moult_remote::docker(&link).await);
+    let (look, mut docker) = (moult_remote::look(&link).await, moult_remote::docker(&link).await);
+    server::offer(&mut docker);
     link.close().await;
     Ok(Opened { look: look?, docker })
 }
@@ -209,5 +216,108 @@ pub fn cancel_device(state: State<App>) {
 #[tauri::command(async)]
 pub fn device_items(state: State<App>, id: String, disk: String) -> Vec<Item> {
     let tree = state.trees.lock().unwrap().get(&place(&id, &disk)).cloned();
-    tree.map_or_else(Vec::new, |t| moult_remote::known(&t))
+    let mut items = tree.map_or_else(Vec::new, |t| moult_remote::known(&t));
+    server::offer(&mut items);
+    items
+}
+
+/// Turns deleting on a server on or off. It is off for every new one.
+#[tauri::command]
+pub async fn allow_cleaning(app: AppHandle, id: String, on: bool) -> Result<Shown, String> {
+    if on {
+        let link = Link::open(&find(&app, &id)?).await?;
+        let look = moult_remote::look(&link).await;
+        link.close().await;
+        if let Some(why) = look?.view_only {
+            return Err(format!("{why}, so it stays view only."));
+        }
+    }
+    change(&app, |l| {
+        l.iter_mut().filter(|d| d.id == id).for_each(|d| d.cleaning = on);
+    })?;
+    Ok(Shown::from(&find(&app, &id)?))
+}
+
+/// Signs in to a server where cleaning is on, and asks what it is using.
+async fn open_to_clean(app: &AppHandle, id: &str) -> Result<(Link, server::Facts), String> {
+    let device = find(app, id)?;
+    if !device.cleaning {
+        return Err("Cleaning is off for this server.".into());
+    }
+    let link = Link::open(&device).await?;
+    let look = moult_remote::look(&link).await?;
+    if let Some(why) = look.view_only {
+        return Err(format!("{why}, so it stays view only."));
+    }
+    let facts = server::facts(&link).await?;
+    Ok((link, facts))
+}
+
+/// For each path on a server, why it can never be deleted, or nothing if it may.
+#[tauri::command(async)]
+pub fn device_why_not(paths: Vec<String>) -> Vec<Option<String>> {
+    paths.iter().map(|p| server::guard(p).err()).collect()
+}
+
+/// The exact command for each pick, for the user to read first. Changes nothing.
+#[tauri::command]
+pub async fn plan_device(app: AppHandle, id: String, picks: Vec<Pick>) -> Result<Vec<Step>, String> {
+    let (link, facts) = open_to_clean(&app, &id).await?;
+    link.close().await;
+    Ok(facts.plan(&picks))
+}
+
+/// One thing to delete, and the command the user agreed to.
+#[derive(Deserialize)]
+pub struct Agreed {
+    pick: Pick,
+    command: String,
+    bytes: u64,
+}
+
+/// Deletes on a server, one by one. `typed` must be the server's name.
+#[tauri::command]
+pub async fn clean_device(
+    app: AppHandle,
+    state: State<'_, App>,
+    id: String,
+    typed: String,
+    list: Vec<Agreed>,
+    channel: Channel<Outcome>,
+) -> Result<(), String> {
+    if typed.trim() != find(&app, &id)?.name.trim() {
+        return Err("Type the server’s name to go on.".into());
+    }
+    let only = Only::new(&state)?;
+    let (link, facts) = open_to_clean(&app, &id).await?;
+    for a in &list {
+        if only.cancelled() {
+            break;
+        }
+        let done = server::run(&link, &facts, &a.pick, &a.command).await;
+        if let (Status::Cleaned, Pick::Cache { path } | Pick::Path { path }) = (done.status, &a.pick) {
+            forget(&state, &id, path, a.bytes);
+        }
+        let _ = channel.send(done);
+    }
+    link.close().await;
+    Ok(())
+}
+
+/// Takes a deleted path out of the disk it was measured on.
+fn forget(state: &State<App>, id: &str, path: &str, bytes: u64) {
+    let mine = place(id, "");
+    let mut trees = state.trees.lock().unwrap();
+    let holds = |disk: &str| {
+        let rest = path.strip_prefix(disk.trim_end_matches('/'));
+        rest.is_some_and(|r| r.starts_with('/'))
+    };
+    let on = trees
+        .iter_mut()
+        .filter_map(|(k, t)| Some((k.strip_prefix(&mine)?.to_string(), t)))
+        .filter(|(disk, _)| holds(disk))
+        .max_by_key(|(disk, _)| disk.len());
+    if let Some((_, tree)) = on {
+        Arc::make_mut(tree).forget(Path::new(path), bytes);
+    }
 }

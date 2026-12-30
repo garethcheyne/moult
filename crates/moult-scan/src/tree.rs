@@ -358,11 +358,11 @@ impl Tree {
     }
     /// Takes something that was deleted out of the totals.
     pub fn forget(&mut self, path: &Path, size: u64) {
-        fn cut(d: &mut Dir, names: &[String], size: u64) -> (u64, u64) {
+        fn cut(d: &mut Dir, names: &[String], size: u64, exact: bool) -> (u64, u64) {
             let Some((name, below)) = names.split_first() else {
                 return (0, 0);
             };
-            let same = |n: &str| n.to_lowercase() == *name;
+            let same = |n: &str| if exact { n == name } else { n.to_lowercase() == *name };
             let gone = if below.is_empty() {
                 if let Some(i) = d.dirs.iter().position(|x| same(&x.name)) {
                     let x = d.dirs.remove(i);
@@ -375,21 +375,30 @@ impl Tree {
                 d.dirs
                     .iter_mut()
                     .find(|x| same(&x.name))
-                    .map_or((size, 1), |x| cut(x, below, size))
+                    .map_or((size, 1), |x| cut(x, below, size, exact))
             };
             d.bytes = d.bytes.saturating_sub(gone.0);
             d.files = d.files.saturating_sub(gone.1);
             d.dirs.sort_by_key(|x| Reverse(x.bytes));
             gone
         }
-        let Ok(inside) = path.strip_prefix(&self.path) else {
-            return;
+        let exact = remote(&self.path);
+        let names: Vec<String> = if exact {
+            let (root, path) = (self.path.to_string_lossy(), path.to_string_lossy());
+            match path.strip_prefix(root.trim_end_matches('/')) {
+                Some(inside) if inside.starts_with('/') => {
+                    inside.split('/').filter(|n| !n.is_empty()).map(Into::into).collect()
+                }
+                _ => return,
+            }
+        } else {
+            let Ok(inside) = path.strip_prefix(&self.path) else {
+                return;
+            };
+            let parts = inside.components();
+            parts.map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
         };
-        let names: Vec<_> = inside
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
-            .collect();
-        cut(&mut self.root, &names, size);
+        cut(&mut self.root, &names, size, exact);
         self.biggest.retain(|f| !f.path.starts_with(path));
     }
     fn find(&self, path: &Path) -> Option<&Dir> {

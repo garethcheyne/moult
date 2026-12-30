@@ -18,10 +18,12 @@ shows what is safe to delete and what it costs to get back.
 - **Windows page:** shrinks the page file, turns hibernation off, empties the Recycle Bin.
   The first two need an administrator. The owner has used both on their PC.
 - **Network:** adds any server over SSH and shows its disks, folders, biggest files and known
-  caches. View only. Tested on containers and, look-only, on the owner's Proxmox server. Not on macOS.
+  caches. Tested on containers and, look-only, on the owner's Proxmox server. Not on macOS.
+- **Server cleaning:** off for each server until the user allows it. Caches, unused Docker images,
+  build cache, and picked files or folders. Tested only on throwaway Debian, Alpine and Docker
+  containers. Proxmox hosts, storage boxes and anything but Linux stay view only.
 - **Installer:** branded, shows `LICENSE.txt`, and installs it with the open source licences.
 - **Help page:** a guide, About, and every open source licence.
-- Next: cleaning on servers, if the owner wants it.
 - Private GitHub repository: garethcheyne/moult.
 
 ## Files
@@ -33,8 +35,9 @@ shows what is safe to delete and what it costs to get back.
 - `crates/moult-clean/`: the only code that deletes. Keep it that way. `guard.rs` lists
   the places it always refuses. `docker.rs` runs Docker's commands and the compact steps,
   `compact.rs` shrinks a virtual disk, `memory.rs` changes page file and hibernation.
+  `server.rs` deletes on servers. `examples/server_lab.rs` tries it, and only connects to this PC.
 - `crates/moult-remote/`: SSH. `link.rs` connects, `access.rs` adds and removes Moult's key (the
-  only change it makes to a server), `look.rs` finds disks, `walk.rs` measures with `find` or
+  only change this crate makes to a server), `look.rs` finds disks, `walk.rs` measures with `find` or
   `du`, `known.rs` lists known places, `seal.rs` encrypts keys. `examples/lab.rs` tries it all
   against a throwaway server; `examples/peek.rs` measures a real one without adding a key.
 - `src-tauri/src/network.rs` keeps the servers in `devices.json`, beside `settings.json`.
@@ -82,7 +85,10 @@ shows what is safe to delete and what it costs to get back.
 - Nothing about the owner's own network goes in the code: it must work for any server.
 - A server must show the host key the user confirmed, or Moult doesn't sign in. Passwords and
   passphrases are never saved. Moult's key is sealed with Windows DPAPI for this account.
-- Commands sent to servers only read, use POSIX `sh`, and quote every path with `quote`.
+- Deleting on a server: cleaning must be on for it, the user sees the exact command and types the
+  server's name, and the backend checks all three again. The path must pass `server::guard` and
+  `Facts::check`. The script refuses links and anything open, and `find -xdev` stays on one disk.
+- Commands `moult-remote` sends only read; all commands use POSIX `sh`, and quote every path with `quote`.
 - Paths starting with `/` belong to a server: joined with `/`, and case matters.
 - "Select all" skips files that may hold something precious (`careful` in `model.ts`).
 - Nothing inside `.git`, `.ssh` or Windows' saved sign-ins can be deleted.

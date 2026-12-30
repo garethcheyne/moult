@@ -56,15 +56,18 @@ pub fn docker_remove(state: State<App>, id: String) -> Result<Outcome, String> {
 }
 
 /// Marks Moult as cleaning until dropped, so nothing else starts.
-struct Only<'a>(&'a App);
+pub struct Only<'a>(&'a App);
 impl<'a> Only<'a> {
-    fn new(app: &'a App) -> Result<Self, String> {
+    pub fn new(app: &'a App) -> Result<Self, String> {
         let mut running = app.clean.lock().unwrap();
         if running.is_some() {
             return Err("Moult is already cleaning.".into());
         }
         *running = Some(Arc::default());
         Ok(Self(app))
+    }
+    pub fn cancelled(&self) -> bool {
+        self.0.clean.lock().unwrap().as_ref().is_some_and(|p| p.is_cancelled())
     }
 }
 impl Drop for Only<'_> {

@@ -59,10 +59,10 @@ export type Repo = {
   loose: number | null
 }
 /** A server Moult has its own key for. */
-export type Device = { id: string; name: string; host: string; port: number; user: string }
+export type Device = { id: string; name: string; host: string; port: number; user: string; /** Whether the user lets Moult delete there. */ cleaning: boolean }
 export type Disk = { path: string; total: number; used: number; free: number }
 /** What a server says about itself. */
-export type Look = { name: string; system: string; disks: Disk[]; network: string[]; admin: boolean; docker: Item[] }
+export type Look = { name: string; system: string; disks: Disk[]; network: string[]; admin: boolean; docker: Item[]; /** Why Moult never deletes there, if it doesn’t. */ viewOnly: string | null }
 export type HostKey = { key: string; fingerprint: string; kind: string; known: boolean | null }
 /** Files Windows keeps memory in. */
 export type Memory = {

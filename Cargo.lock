@@ -2452,10 +2452,12 @@ dependencies = [
 name = "moult-clean"
 version = "0.1.0"
 dependencies = [
+ "moult-remote",
  "moult-scan",
  "rayon",
  "serde",
  "tempfile",
+ "tokio",
  "windows-sys 0.61.2",
 ]
 

@@ -6,6 +6,8 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+## [2026.12.31.4]
+
 ### New
 - Choose the text size in Settings, under General: Small, Medium, Large or Extra large. It scales everything in Moult's windows.
 

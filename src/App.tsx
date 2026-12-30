@@ -5,7 +5,8 @@ import { ProjectFolders } from './dialogs/ProjectFolders'
 import { Remove, RemoveMany } from './dialogs/Remove'
 import { Review } from './dialogs/Review'
 import { Uninstall } from './dialogs/Uninstall'
-import { canAdd, easy, onDrive, owners, size, type Device, type Drive, type Item, type Owned } from './model'
+import { Update } from './dialogs/Update'
+import { canAdd, easy, onDrive, owners, shown, size, type Device, type Drive, type Item, type Owned } from './model'
 import { CachesPage } from './pages/Caches'
 import { DockerPage } from './pages/Docker'
 import { FilesPage } from './pages/Files'
@@ -17,6 +18,7 @@ import { WindowsPage } from './pages/Windows'
 import { Menu, actionsFor, menuAt, type MenuAt, type Target } from './parts/Menu'
 import { Gains, Header, type Ctx } from './parts/ui'
 import { useScan } from './scan'
+import { useUpdates } from './updates'
 
 /** `drive` and `server` show whichever one is chosen. The rest are about the whole PC. */
 type Page = 'drive' | 'server' | 'git' | 'docker' | 'windows' | 'help'
@@ -39,7 +41,7 @@ export function App() {
   const [bar, setBar] = useState<HTMLElement | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [menu, setMenu] = useState<MenuAt | null>(null)
-  const [dialog, setDialog] = useState<'folders' | 'server' | null>(null)
+  const [dialog, setDialog] = useState<'folders' | 'server' | 'update' | null>(null)
   const [reviewing, setReviewing] = useState<Item[] | null>(null)
   const [removing, setRemoving] = useState<{ target: Target; forGood: boolean } | null>(null)
   const [many, setMany] = useState<{ targets: Target[]; forGood: boolean } | null>(null)
@@ -47,6 +49,7 @@ export function App() {
   const s = useScan(driveName)
   const { info, found, owned, drive, version, walking, busy, setError, rescan } = s
   const git = useRepos(page === 'git', info.roots, setError)
+  const updates = useUpdates()
   const report = useCallback((e: unknown) => setError(String(e)), [setError])
   useEffect(() => void invoke<Device[]>('devices').then(setDevices, report), [report])
 
@@ -172,16 +175,23 @@ export function App() {
           </button>
         ))}
         <button className="plain" onClick={() => setDialog('server')}>Add a server…</button>
+        {updates.news && (
+          <button className="drive update" onClick={() => setDialog('update')}>
+            <b>Update Moult</b>
+            <small>{shown(updates.news.version)} is ready</small>
+          </button>
+        )}
         <button className="plain last" aria-pressed={page === 'help'} onClick={() => setPage('help')}>Help and about</button>
       </nav>
       {page === 'help'
-        ? <main><Header title="Help" about="How Moult works, and what it’s made of" tabs={HELP_TABS} tab={helpTab} onTab={setHelpTab} /><HelpPage tab={helpTab} /></main>
+        ? <main><Header title="Help" about="How Moult works, and what it’s made of" tabs={HELP_TABS} tab={helpTab} onTab={setHelpTab} /><HelpPage tab={helpTab} updates={updates} onUpdate={() => setDialog('update')} /></main>
         : device
         ? <ServerPage key={device.id} device={device} ctx={ctx} onChanged={(d) => setDevices((l) => l.map((x) => (x.id === d.id ? d : x)))} onRemoved={() => {
             setDevices((l) => l.filter((d) => d.id !== device.id))
             setPage('drive')
           }} />
         : main}
+      {dialog === 'update' && updates.news && <Update news={updates.news} version={updates.version} onClose={() => setDialog(null)} />}
       {dialog === 'server' && (
         <AddServer onClose={(added) => {
           setDialog(null)

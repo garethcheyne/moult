@@ -7,6 +7,7 @@ mod folders;
 mod git;
 mod network;
 mod sync;
+mod update;
 mod windows;
 
 use std::{
@@ -29,6 +30,9 @@ use tauri_plugin_dialog::DialogExt;
 struct Settings {
     /// Folders to search for projects. `None` until the user changes them.
     roots: Option<Vec<PathBuf>>,
+    /// Set to stop looking for updates when Moult starts.
+    #[serde(default)]
+    skip_updates: bool,
 }
 
 #[derive(Default)]
@@ -49,6 +53,8 @@ struct App {
     remote: Mutex<Option<Arc<Progress>>>,
     /// Set while Docker is stopped for compacting: closing would leave it stopped.
     hold: AtomicBool,
+    /// The newer version the last look found.
+    update: Mutex<Option<tauri_plugin_updater::Update>>,
 }
 
 #[derive(Serialize)]
@@ -72,13 +78,27 @@ fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
         .join("settings.json"))
 }
 
-fn roots(app: &AppHandle) -> Vec<PathBuf> {
+fn settings(app: &AppHandle) -> Settings {
     settings_file(app)
         .ok()
         .and_then(|f| fs::read_to_string(f).ok())
-        .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
-        .and_then(|s| s.roots)
-        .unwrap_or_else(moult_scan::suggested_roots)
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// Changes one setting and keeps the others.
+fn save(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    let file = settings_file(app)?;
+    let mut settings = settings(app);
+    change(&mut settings);
+    let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    fs::create_dir_all(file.parent().expect("settings file has a folder"))
+        .and_then(|_| fs::write(&file, text))
+        .map_err(|e| format!("Couldn't save your settings: {e}"))
+}
+
+fn roots(app: &AppHandle) -> Vec<PathBuf> {
+    settings(app).roots.unwrap_or_else(moult_scan::suggested_roots)
 }
 
 #[tauri::command(async)]
@@ -91,11 +111,7 @@ fn info(app: AppHandle) -> Info {
 
 #[tauri::command(async)]
 fn set_roots(app: AppHandle, roots: Vec<PathBuf>) -> Result<(), String> {
-    let file = settings_file(&app)?;
-    let text = serde_json::to_string_pretty(&Settings { roots: Some(roots) }).map_err(|e| e.to_string())?;
-    fs::create_dir_all(file.parent().expect("settings file has a folder"))
-        .and_then(|_| fs::write(&file, text))
-        .map_err(|e| format!("Couldn't save your folders: {e}"))
+    save(&app, |s| s.roots = Some(roots))
 }
 
 #[tauri::command(async)]
@@ -179,6 +195,7 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(App::default())
         .on_window_event(|w, e| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
@@ -233,7 +250,11 @@ fn main() {
             network::allow_cleaning,
             network::device_why_not,
             network::plan_device,
-            network::clean_device
+            network::clean_device,
+            update::auto_update,
+            update::set_auto_update,
+            update::check_update,
+            update::install_update
         ])
         .run(tauri::generate_context!())
         .expect("could not start Moult");

@@ -71,6 +71,16 @@ own, encrypted for your Windows account. Removing the server from Moult takes th
 - Where a tool has its own clean command, such as `npm cache clean`, Moult runs that.
 - Files that `node_modules` shares with the pnpm store are counted once.
 
+## Install it
+
+Download the newest `Moult_…_x64-setup.exe` from
+[Releases](https://github.com/garethcheyne/moult/releases/latest) and run it. It installs for your
+account only, so it needs no administrator. Windows may warn about an unknown publisher, because the
+installer has no Windows code signing certificate yet.
+
+Moult looks for a newer version when it starts, and installs it only when you say so. You can turn
+that off under Help > About. Each update is signed, and Moult refuses one that isn't.
+
 ## Build it
 
 You need Windows, [Rust](https://rustup.rs), Node.js, pnpm and the
@@ -82,8 +92,7 @@ pnpm tauri dev      # run it
 pnpm release        # make an installer
 ```
 
-The installer lands in `target/release/bundle/nsis`. It installs for your account only, so it
-needs no administrator. It isn't signed yet, so Windows may warn about an unknown publisher.
+The installer lands in `target/release/bundle/nsis`.
 
 After changing dependencies, run `node scripts/licences.mjs` to update the licence lists.
 
@@ -100,6 +109,18 @@ To print a scan as text, without the window:
 cargo run -p moult-scan --example report -- C:\path\to\projects
 ```
 
+## Release it
+
+1. Write what changed under `Unreleased` in [CHANGELOG.md](CHANGELOG.md), and push it to `main`.
+2. On GitHub, open Actions > Release > Run workflow, or run `gh workflow run release.yml`.
+
+The workflow picks the version, tests, builds, signs and publishes. Versions are
+`yyyy.mm.dd.build`, such as `2026.12.30.1`. Untick "Publish" to only test and build.
+
+Updates are signed with the repository secret `TAURI_SIGNING_PRIVATE_KEY`. Its public half is in
+`src-tauri/tauri.conf.json`. **If that key is lost, installed copies can't be updated again**, so
+keep a backup of it. A fork needs its own key and its own address there.
+
 ## Layout
 
 | Folder | Contents |
@@ -110,7 +131,7 @@ cargo run -p moult-scan --example report -- C:\path\to\projects
 | `src-tauri` | The window and its commands |
 | `src` | The React interface |
 | `design` | Logo, installer artwork and the original mockup |
-| `scripts` | Builds the icon and the licence lists |
+| `scripts` | Builds the installer, versions, icon and licence lists |
 
 ## Not built yet
 

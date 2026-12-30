@@ -256,3 +256,9 @@ export function careful(path: string, app: string | undefined): string | undefin
   if (app) return `${app} uses it`
   return /\\AppData\\(?!Local\\Temp\\)/i.test(path) ? 'An app keeps it here' : undefined
 }
+
+/** A version as people see it: 2026.12.30+1 is 2026.12.30.1. */
+export const shown = (version: string) => {
+  const [date, build] = version.split('+')
+  return build ? `${date.split('.').map((n) => n.padStart(2, '0')).join('.')}.${build}` : version
+}

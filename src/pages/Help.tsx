@@ -1,15 +1,16 @@
-import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState, type ReactNode } from 'react'
-import { LABEL, type Safety } from '../model'
+import { LABEL, shown, type Safety } from '../model'
 import { Label } from '../parts/ui'
 import { Named, Table } from '../parts/Table'
+import type { Updates } from '../updates'
 
 export type HelpTab = 'guide' | 'about' | 'licences'
 export const HELP_TABS: [HelpTab, string][] = [['guide', 'Guide'], ['about', 'About'], ['licences', 'Open source licences']]
 
-export function HelpPage({ tab }: { tab: HelpTab }) {
-  return tab === 'guide' ? <Guide /> : tab === 'about' ? <About /> : <Licences />
+type AboutProps = { updates: Updates; onUpdate: () => void }
+export function HelpPage({ tab, ...about }: { tab: HelpTab } & AboutProps) {
+  return tab === 'guide' ? <Guide /> : tab === 'about' ? <About {...about} /> : <Licences />
 }
 
 const MEANING: Record<Safety, string> = {
@@ -62,13 +63,11 @@ function Guide() {
   )
 }
 
-function About() {
-  const [version, setVersion] = useState('')
+function About({ updates: u, onUpdate }: AboutProps) {
   const [error, setError] = useState('')
-  useEffect(() => void getVersion().then(setVersion, () => {}), [])
   return (
     <div className="help">
-      <h2>Moult {version}</h2>
+      <h2>Moult {shown(u.version)}</h2>
       <p>Shows what is using your disk space, what is safe to remove, and what it costs to get back.</p>
       <p>Moult is free. If it saves you time or space, you can buy me a coffee. It opens in your browser.</p>
       <button className="coffee" onClick={() => invoke('buy_coffee').catch((e) => setError(String(e)))}>
@@ -76,8 +75,15 @@ function About() {
         Buy me a coffee
       </button>
       {error && <p className="note" role="alert">Couldn’t open your browser: {error}</p>}
+      <h2 className="group">Updates</h2>
+      <div className="top">
+        <p role="status">{u.news ? `Moult ${shown(u.news.version)} is ready.` : u.checking ? 'Looking for updates…' : u.checked ? 'You have the newest version.' : 'Moult hasn’t looked for updates yet.'}</p>
+        {u.news ? <button className="go" onClick={onUpdate}>See what’s new…</button> : <button disabled={u.checking} onClick={() => void u.check()}>Check for updates</button>}
+      </div>
+      {u.error && <p className="note" role="alert">{u.error}</p>}
+      <label className="check"><input type="checkbox" checked={u.auto} onChange={(e) => void u.choose(e.target.checked)} />Look for updates when Moult starts</label>
       <h2 className="group">Your privacy</h2>
-      <p>Moult has no account, no tracking and no server of its own. It goes online only to ask your Git remotes what they have, to push when you say so, and to reach servers you add. The tools it runs to clean up may go online themselves.</p>
+      <p>Moult has no account, no tracking and no server of its own. It goes online only to look for updates on GitHub, to ask your Git remotes what they have, to push when you say so, and to reach servers you add. The tools it runs to clean up may go online themselves.</p>
       <p>Your settings are in <code>%APPDATA%\local.moult.desktop</code>. Keys for servers are kept there too, encrypted for your Windows account.</p>
       <h2 className="group">Licence</h2>
       <p>© 2026 err403.com. Moult is open source under the MIT licence: you may use, change and share it, as long as you keep the licence with it.</p>

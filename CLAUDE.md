@@ -24,7 +24,10 @@ shows what is safe to delete and what it costs to get back.
   containers. Proxmox hosts, storage boxes and anything but Linux stay view only.
 - **Installer:** branded, shows `LICENSE.txt`, and installs it with the open source licences.
 - **Help page:** a guide, About, and every open source licence.
-- Private GitHub repository: garethcheyne/moult.
+- **Updates:** Moult looks for a newer release when it starts, and installs it when the user agrees.
+  Tested on a local server with test-named copies, including a corrupt and a mislabelled update.
+- GitHub repository: garethcheyne/moult. The owner agreed to make it public on 2026-12-30, so
+  nothing personal goes in it.
 
 ## Files
 
@@ -49,6 +52,8 @@ shows what is safe to delete and what it costs to get back.
   sums. One file per page in `pages/`, per dialog in `dialogs/`, shared pieces in `parts/`.
 - `LICENSE.txt`: MIT, chosen by the owner. The copyright holder and publisher are `err403.com`:
   the owner doesn't want their name shown.
+- `.github/workflows/release.yml` makes a release, with `scripts/version.mjs` for versions and notes.
+  `CHANGELOG.md` has the notes. `src-tauri/src/update.rs` and `src/updates.ts` are the app's side.
 - `scripts/licences.mjs` writes `src/licences.json` and `THIRD-PARTY-LICENCES.txt`. Run it after
   changing dependencies. `scripts/icon.py` builds `icon.ico`.
 - `design/installer/`: the installer artwork as HTML. The bitmaps are in `src-tauri/installer/`.
@@ -62,11 +67,16 @@ shows what is safe to delete and what it costs to get back.
 
 - `pnpm tauri dev`: run it. `pnpm release`: installer. Plain `tauri build` puts
   the builder's Windows user name in the program.
+- `gh workflow run release.yml`: publish a release. Add `-f publish=false` to only test and build.
 - `cargo test --workspace`, `pnpm test`, `cargo clippy --workspace --all-targets`.
 - `cargo run -p moult-scan --example report`: the scan as text, without the window.
 
 ## Rules the code keeps
 
+- Versions are `yyyy.mm.dd.build`, chosen by the owner. Tauri gets `2026.12.30+1` for `2026.12.30.1`;
+  `shown` in `model.ts` turns it back. Local builds stay 0.1.0, so they're offered the newest release.
+- An update must be signed for the version it claims (`requireSignedVersion`). It never installs while
+  cleaning. The private key is the secret `TAURI_SIGNING_PRIVATE_KEY`, never in the repository.
 - Space inside Docker's virtual disk is shown apart from drive space: removing images or
   build cache frees nothing in Windows until the disk is compacted.
 - node_modules files hard-linked to the pnpm store count once, under the store.

@@ -67,5 +67,14 @@
       "../LICENSE.txt": "LICENSE.txt",
       "../THIRD-PARTY-LICENCES.txt": "THIRD-PARTY-LICENCES.txt"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVFMUNDODdDMDRBNTBCNzMKUldSekM2VUVmTWdjN2duQlBtd3NOWmJTTGJMU2hQaUdyUHErdng4cThKa215SFBaTDdEbmVLUCsK",
+      "requireSignedVersion": true,
+      "endpoints": [
+        "https://github.com/garethcheyne/moult/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

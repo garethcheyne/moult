@@ -232,3 +232,9 @@ details > summary { cursor: pointer; }
 .licence pre { margin: 10px 0 0; padding: 12px; max-height: 340px; overflow: auto; background: var(--deep); border-radius: 8px; font-size: 12.5px; white-space: pre-wrap; }
 nav { grid-area: 1 / 1; }
 .note + table { margin-top: 18px; }
+.drive.update { margin-top: auto; background: var(--rebuild); color: #06262b; }
+.drive.update:hover { background: #a5ede1; }
+.update + .last { margin-top: 0; }
+.notes { display: grid; gap: 6px; }
+.notes h3 { margin-top: 8px; font-size: 16px; }
+.point { display: list-item; margin-left: 20px; }

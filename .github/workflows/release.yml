@@ -1,0 +1,117 @@
+# Makes a release: Actions > Release > Run workflow, or `gh workflow run release.yml`.
+# The version is today's date and a count, such as 2026.12.30.1. The notes are what CHANGELOG.md
+# has under Unreleased. Installed copies of Moult find it by reading latest.json.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish it. Without this, it only builds and tests.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency: release
+
+env:
+  # Whose date the version uses.
+  TZ: Pacific/Auckland
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      semver: ${{ steps.plan.outputs.semver }}
+      installer: ${{ steps.plan.outputs.installer }}
+    steps:
+      - name: Releases come from main
+        if: inputs.publish && github.ref != 'refs/heads/main'
+        run: echo "::error::Run this on main to publish." && exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: plan
+        run: node scripts/version.mjs plan
+
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+      - run: cargo test --workspace --locked
+
+  build:
+    needs: plan
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release
+        env:
+          MOULT_VERSION: ${{ needs.plan.outputs.semver }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+      - name: Name the installer after the version
+        shell: bash
+        env:
+          INSTALLER: ${{ needs.plan.outputs.installer }}
+        run: |
+          mkdir out
+          mv target/release/bundle/nsis/*-setup.exe "out/$INSTALLER"
+          mv target/release/bundle/nsis/*-setup.exe.sig "out/$INSTALLER.sig"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: out
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: [plan, test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: out
+      # A draft first, so nobody sees the release until every file is there.
+      - name: Upload
+        run: |
+          node scripts/version.mjs notes > "$RUNNER_TEMP/notes.md"
+          node scripts/version.mjs manifest "$VERSION" out
+          gh release create "v$VERSION" out/* --draft --title "Moult $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Give the changelog its version, and tag it
+        run: |
+          node scripts/version.mjs roll "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Release $VERSION" CHANGELOG.md
+          git tag "v$VERSION"
+          git push --atomic origin HEAD:main "v$VERSION"
+      - name: Publish
+        run: gh release edit "v$VERSION" --draft=false --latest
+      - name: Remove the draft if something failed
+        if: failure()
+        run: |
+          if [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" = true ]; then gh release delete "v$VERSION" --yes; fi

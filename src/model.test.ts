@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { address, nameOf, parentOf, ago, byHand, byKind, canAdd, careful, easy, gains, onDrive, owners, places, size, type Item } from './model'
+import { address, ago, byHand, byKind, canAdd, careful, easy, gains, nameOf, onDrive, owners, parentOf, places, shown, size, type Item } from './model'
 
 const GB = 2 ** 30
 const item = (o: Partial<Item>): Item => ({
@@ -88,4 +88,8 @@ test('a whole address can be typed in one box', () => {
   expect(address(' me@10.0.0.5:2222 ')).toEqual({ host: '10.0.0.5', user: 'me', port: 2222 })
   expect(address('ssh://me@[fe80::1]:22/')).toEqual({ host: '[fe80::1]', user: 'me', port: 22 })
   expect(address('two words')).toEqual({ host: 'two words' })
+})
+
+test('versions show as a date and a count', () => {
+  expect([shown('2026.12.30+1'), shown('2027.1.5+12'), shown('0.1.0')]).toEqual(['2026.12.30.1', '2027.01.05.12', '0.1.0'])
 })

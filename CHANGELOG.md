@@ -6,6 +6,8 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+## [2026.12.30.2]
+
 ### New
 - A dashboard with everything at a glance: what can go, this PC's disks, network mounts and your servers.
 - Old projects: finds build folders in projects you haven't touched for 1, 3, 6 or 12 months. It can check when you sign in to Windows and ask you about them. It never deletes by itself.

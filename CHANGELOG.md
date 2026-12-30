@@ -6,6 +6,8 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+## [2026.12.31.2]
+
 ### Improved
 - Sizes show what you would really get back. A file with several names in one folder counts once, and files other folders still use are named apart. Rust's `target` folders often read several GB too high.
 - A clean-up tool or Docker command that hangs is stopped, or given up on, after a time limit, so it can't keep Moult busy for ever.

@@ -11,7 +11,7 @@ shows what is safe to delete and what it costs to get back.
   and caches. A right-click menu opens, recycles or deletes anything. Biggest files can be
   ticked and removed together. Folders show which app they belong to, with its uninstaller.
 - **Docker:** removes build cache, unused images and volumes, and compacts its disk. The
-  whole compact (stop, compact, start) has not been run on a real Docker yet.
+  owner's disk went from 159 to 68 GB in 71 seconds on 2026-12-30, with 38 containers.
 - **Windows page:** shrinks the page file, turns hibernation off, empties the Recycle Bin.
   The first two need an administrator. The owner has used both on their PC.
 - Next: SSH.

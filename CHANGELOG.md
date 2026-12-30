@@ -6,6 +6,8 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+## [2026.12.30.3]
+
 ### Improved
 - If a user can't be removed because a file of theirs is open, Moult says which program has it. It also waits a little for someone who has just signed out.
 - Closing Moult while it's cleaning asks first, and says why when it has to finish.

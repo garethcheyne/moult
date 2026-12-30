@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><title>GitHub banner</title>
+<!-- 1280 by 400. banner.png is this at twice the size with clear corners: Edge headless with
+force-device-scale-factor=2, default-background-color=00000000 and window-size=1500,700, then the
+top left 2560 by 800 cropped out. A window of the exact size leaves gaps. -->
+<style>
+@font-face{font-family:F;font-weight:400 700;src:url(../../node_modules/@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2)}
+@font-face{font-family:H;font-weight:100 900;src:url(../../node_modules/@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2)}
+*{margin:0;box-sizing:border-box}
+main{width:1280px;height:400px;overflow:hidden;position:relative;background:#0b2f3a;border-radius:24px;color:#eef7f5;font-family:F}
+.words{position:absolute;left:64px;top:60px}
+.name{display:flex;align-items:center;gap:24px;font-size:128px;font-weight:700;line-height:1;letter-spacing:-.02em}
+.name svg{width:128px}
+p{margin-top:32px;font-size:42px;line-height:1.22;color:#cfe3e4;white-space:nowrap}
+#map{position:absolute;left:716px;top:-98px;width:640px;height:640px;overflow:visible}
+text{font:600 17px H;fill:#06262b}
+text.light{fill:#eef7f5}
+</style>
+<main><div class="words">
+  <div class="name"><svg viewBox="2 8 60 54" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 54V41a10.25 10.25 0 0 1 20.5 0V54M32 41a10.25 10.25 0 0 1 20.5 0V54" stroke="#ff7461" stroke-width="9"/><path d="M4.5 36A17.5 17.5 0 0 1 32 24.5A17.5 17.5 0 0 1 59.5 36" stroke="#eef7f5" stroke-width="4.5" transform="rotate(13 59.5 36)"/></svg>Moult</div>
+  <p>See what fills your disk,<br>and shed what’s safe to lose.</p>
+</div>
+<svg id="map" viewBox="0 0 640 640"></svg></main>
+<script>
+// The app's own map, with made-up folders. What rebuilds itself is lifting away.
+const C={other:'#8fb8d6',rebuild:'#86e3d3',download:'#e5ac45',data:'#ff7461',keep:'#3f7180'}
+const R=[112,196,258,304],T=Math.PI*2,START=-0.16
+const n=(name,size,kind,kids=[],lift=0)=>({name,size,kind,kids,lift})
+const ring=[
+  n('Projects',26,'other',[n('src',7,'other',[n('',3,'other'),n('',2,'other')]),n('assets',6,'other',[n('',4,'other')])]),
+  n('node_modules',17,'download',[n('',6,'download',[n('',3,'download')]),n('',4,'download')],0),
+  n('target',15,'rebuild',[n('debug',9,'rebuild',[n('',5,'rebuild'),n('',3,'rebuild')]),n('',4,'rebuild',[n('',2,'rebuild')])],44),
+  n('Windows',22,'keep',[n('System32',11,'keep',[n('',5,'keep'),n('',4,'keep')]),n('',6,'keep')]),
+  n('Photos',11,'data',[n('2026',6,'data',[n('',3,'data')]),n('',3,'data')]),
+  n('.next',13,'rebuild',[n('cache',8,'rebuild',[n('',4,'rebuild'),n('',2,'rebuild')]),n('',3,'rebuild')],30),
+]
+const total=ring.reduce((s,x)=>s+x.size,0),svg=document.getElementById('map');let id=0
+const pt=(r,t)=>`${(320+r*Math.sin(t)).toFixed(1)},${(320-r*Math.cos(t)).toFixed(1)}`
+function draw(node,a,b,depth,out){
+  const r0=R[depth],r1=R[depth+1]-4,e=b-.012,L=e-a>Math.PI?1:0
+  let s=`<path d="M${pt(r0,a)}A${r0} ${r0} 0 ${L} 1 ${pt(r0,e)}L${pt(r1,e)}A${r1} ${r1} 0 ${L} 0 ${pt(r1,a)}Z" fill="${C[node.kind]}" fill-opacity="${1-depth*.2}"/>`
+  const m=((a+e)/2%T+T)%T,flip=m>T/4&&m<T*3/4,r=(r0+r1)/2+(flip?6:-6)
+  if(node.name&&(e-a)*r>node.name.length*9.5+10){const k='p'+id++;s+=`<path id="${k}" fill="none" d="M${pt(r,flip?e:a)}A${r} ${r} 0 ${L} ${flip?0:1} ${pt(r,flip?a:e)}"/><text text-anchor="middle" class="${node.kind==='keep'?'light':''}"><textPath href="#${k}" startOffset="50%">${node.name}</textPath></text>`}
+  let x=a;for(const c of node.kids){const w=(b-a)*c.size/node.size;s+=draw(c,x,x+w,depth+1);x+=w}
+  return s
+}
+let x=START*T,html=''
+for(const s of ring){const w=T*s.size/total,m=x+w/2;html+=`<g transform="translate(${(s.lift*Math.sin(m)).toFixed(1)} ${(-s.lift*Math.cos(m)).toFixed(1)})">${draw(s,x,x+w,0)}</g>`;x+=w}
+svg.innerHTML=html+'<circle cx="320" cy="320" r="104" fill="#08252e"/>'
+</script>

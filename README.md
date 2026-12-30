@@ -1,6 +1,4 @@
-<img src="design/logo/moult-icon.svg" width="72" alt="">
-
-# Moult
+<img src="design/banner/banner.png" width="100%" alt="Moult: see what fills your disk, and shed what’s safe to lose">
 
 A Windows disk space app for developers. It shows what is using space, what is
 safe to remove, and what it costs to get back.

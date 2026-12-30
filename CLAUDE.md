@@ -56,6 +56,7 @@ shows what is safe to delete and what it costs to get back.
   `CHANGELOG.md` has the notes. `src-tauri/src/update.rs` and `src/updates.ts` are the app's side.
 - `scripts/licences.mjs` writes `src/licences.json` and `THIRD-PARTY-LICENCES.txt`. Run it after
   changing dependencies. `scripts/icon.py` builds `icon.ico`.
+- `design/banner/`: the README banner, `banner.html` rendered to `banner.png`.
 - `design/installer/`: the installer artwork as HTML. The bitmaps are in `src-tauri/installer/`.
 - `design/mockup.html`: the original mockup, with an early idea of the SSH flow.
   Online copy: https://claude.ai/artifact/VUcrtMhxGWSLhMMrHatzAX

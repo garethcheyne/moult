@@ -2,6 +2,7 @@
 //! takes a path the user picked, and moult-clean's guard decides if it may go.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod network;
 mod sync;
 
 use std::{
@@ -39,7 +40,8 @@ struct Settings {
 struct App {
     scan: Mutex<Option<Arc<Progress>>>,
     walk: Mutex<Option<Arc<DriveScan>>>,
-    /// The folders on each drive read so far, by name such as `C:`.
+    /// The folders on each drive read so far, by name such as `C:`. A server's
+    /// disk has the name `network::place` gives it.
     trees: Mutex<HashMap<String, Arc<Tree>>>,
     /// What the last scan found, by ID.
     found: Mutex<HashMap<String, Item>>,
@@ -48,6 +50,8 @@ struct App {
     /// Set while cleaning.
     clean: Mutex<Option<Arc<Progress>>>,
     repos: Mutex<Option<Arc<Progress>>>,
+    /// The scan of a server's disk that is running.
+    remote: Mutex<Option<Arc<Progress>>>,
     /// Set while Docker is stopped for compacting: closing would leave it stopped.
     hold: AtomicBool,
 }
@@ -317,6 +321,14 @@ fn with_updates<T>(progress: &Progress, every: Duration, send: impl Fn(u64) + Se
     })
 }
 
+/// `place` names a server's disk. Without it, the path says which drive.
+fn tree_at(state: &State<App>, place: Option<String>, path: &Path) -> Option<Arc<Tree>> {
+    match place {
+        Some(p) => state.trees.lock().unwrap().get(&p).cloned(),
+        None => tree_of(state, path),
+    }
+}
+
 fn tree_of(state: &State<App>, path: &Path) -> Option<Arc<Tree>> {
     let drive = path.to_str()?.get(..2)?.to_uppercase();
     state.trees.lock().unwrap().get(&drive).cloned()
@@ -324,19 +336,19 @@ fn tree_of(state: &State<App>, path: &Path) -> Option<Arc<Tree>> {
 
 /// A folder and three levels inside it, without the small things.
 #[tauri::command(async)]
-fn folder_map(state: State<App>, path: PathBuf) -> Option<Entry> {
-    tree_of(&state, &path)?.map(&path)
+fn folder_map(state: State<App>, place: Option<String>, path: PathBuf) -> Option<Entry> {
+    tree_at(&state, place, &path)?.map(&path)
 }
 
 /// Everything directly inside a folder, largest first.
 #[tauri::command(async)]
-fn folder_list(state: State<App>, path: PathBuf) -> Option<Entry> {
-    tree_of(&state, &path)?.list(&path, 200)
+fn folder_list(state: State<App>, place: Option<String>, path: PathBuf) -> Option<Entry> {
+    tree_at(&state, place, &path)?.list(&path, 200)
 }
 
 #[tauri::command(async)]
 fn biggest_files(state: State<App>, drive: String) -> Vec<Entry> {
-    tree_of(&state, Path::new(&drive)).map_or_else(Vec::new, |t| t.biggest().to_vec())
+    tree_at(&state, Some(drive), Path::new("")).map_or_else(Vec::new, |t| t.biggest().to_vec())
 }
 
 /// An error says why this can't be deleted.
@@ -570,6 +582,15 @@ fn main() {
             push_repo,
             open_remote,
             remove_repo,
+            network::devices,
+            network::host_key,
+            network::pick_key,
+            network::add_device,
+            network::remove_device,
+            network::open_device,
+            network::scan_device,
+            network::cancel_device,
+            network::device_items,
             empty_bin,
             open_folder,
             app_folders,

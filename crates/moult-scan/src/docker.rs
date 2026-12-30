@@ -258,7 +258,7 @@ fn items(u: &Usage, images_total: u64, context: &str) -> Vec<Item> {
 }
 
 /// Reads Docker's sizes, such as `2.09GB` or `237MB (virtual 1.2GB)`. Units are decimal.
-fn bytes(s: &str) -> u64 {
+pub fn bytes(s: &str) -> u64 {
     let s = s.split_whitespace().next().unwrap_or("");
     let split = s.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(s.len());
     let unit = match s[split..].to_ascii_lowercase().as_str() {

@@ -26,7 +26,7 @@ pub use caches::old_temp_entries;
 pub use docker::DockerReport;
 pub use drives::{drives, Drive};
 pub use projects::{scan as scan_projects, suggested_roots};
-pub use tree::{DriveScan, Entry, Tree};
+pub use tree::{Builder, DriveScan, Entry, Tree};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]

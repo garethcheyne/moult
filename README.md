@@ -36,6 +36,15 @@ Every item has a label:
 | Leave alone | In use |
 | Needs a compact | Empty space inside Docker's virtual disk |
 
+### Servers
+
+Add any server you can reach over SSH, such as Linux, macOS or a storage box. Moult shows its
+disks, folders, biggest files, and known caches and logs. Nothing is installed there and nothing
+can be deleted.
+
+You sign in once with a password or key file, which isn't saved. Moult then uses a key of its
+own, encrypted for your Windows account. Removing the server from Moult takes that key off again.
+
 ## How it stays safe
 
 - A folder's name is never enough. A matching project file must sit beside it, and Git
@@ -79,11 +88,12 @@ cargo run -p moult-scan --example report -- C:\path\to\projects
 |---|---|
 | `crates/moult-scan` | Finds and labels things. Only reads |
 | `crates/moult-clean` | The only code that deletes |
+| `crates/moult-remote` | Servers over SSH. Changes only its own key there |
 | `src-tauri` | The window and its commands |
 | `src` | The React interface |
 | `design` | Logo and the original mockup |
 
 ## Not built yet
 
-- Servers over SSH
+- Cleaning on servers: they are view only for now
 - Folders that need administrator rights to read

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { ago, byHand, canAdd, careful, easy, gains, onDrive, owners, places, size, type Docker, type Item } from './model'
+import { address, nameOf, parentOf, ago, byHand, canAdd, careful, easy, gains, onDrive, owners, places, size, type Docker, type Item } from './model'
 
 const GB = 2 ** 30
 const item = (o: Partial<Item>): Item => ({
@@ -70,4 +70,19 @@ test('volumes are removed one at a time, never ticked', () => {
   const volume = item({ area: 'docker', safety: 'data', clean: 'no', command: 'docker volume rm db' })
   expect([byHand(volume), canAdd(volume), easy(volume)]).toEqual([true, false, false])
   expect(byHand(item({ area: 'build', safety: 'data', clean: 'no' }))).toBe(false)
+})
+
+test('paths on a server and on this PC are both understood', () => {
+  expect([parentOf('/var/log'), parentOf('/var'), parentOf('/')]).toEqual(['/var', '/', null])
+  expect([parentOf('C:\\a\\b'), parentOf('C:\\a'), parentOf('C:\\')]).toEqual(['C:\\a', 'C:\\', null])
+  expect([nameOf('/var/log'), nameOf('/'), nameOf('C:\\a\\b'), nameOf('C:\\')]).toEqual(['log', '/', 'b', 'C:'])
+  const where = places([item({ path: '/home/ann/.npm', safety: 'download', clean: 'no' })])
+  expect([where.kind('/home/ann/.npm/x/y'), where.kind('/home/ANN/.npm'), where.kind('/home')]).toEqual(['download', 'other', 'other'])
+})
+
+test('a whole address can be typed in one box', () => {
+  expect(address('nas.local')).toEqual({ host: 'nas.local' })
+  expect(address(' me@10.0.0.5:2222 ')).toEqual({ host: '10.0.0.5', user: 'me', port: 2222 })
+  expect(address('ssh://me@[fe80::1]:22/')).toEqual({ host: '[fe80::1]', user: 'me', port: 22 })
+  expect(address('two words')).toEqual({ host: 'two words' })
 })

@@ -15,7 +15,9 @@ shows what is safe to delete and what it costs to get back.
 - **Git page:** compares repositories with their live remotes, pushes, and removes synced ones.
 - **Windows page:** shrinks the page file, turns hibernation off, empties the Recycle Bin.
   The first two need an administrator. The owner has used both on their PC.
-- Next: SSH.
+- **Network:** adds any server over SSH and shows its disks, folders, biggest files and known
+  caches. View only. Tested on Debian and Alpine containers, not yet on a real server or macOS.
+- Next: cleaning on servers, if the owner wants it.
 - Private GitHub repository: garethcheyne/moult.
 
 ## Files
@@ -27,13 +29,18 @@ shows what is safe to delete and what it costs to get back.
 - `crates/moult-clean/`: the only code that deletes. Keep it that way. `guard.rs` lists
   the places it always refuses. `docker.rs` runs Docker's commands and the compact steps,
   `compact.rs` shrinks a virtual disk, `memory.rs` changes page file and hibernation.
+- `crates/moult-remote/`: SSH. `link.rs` connects, `access.rs` adds and removes Moult's key (the
+  only change it makes to a server), `look.rs` finds disks, `walk.rs` measures with `find` or
+  `du`, `known.rs` lists known places, `seal.rs` encrypts keys. `examples/lab.rs` tries it all
+  against a throwaway server.
+- `src-tauri/src/network.rs` keeps the servers in `devices.json`, beside `settings.json`.
 - `src-tauri/`: the window and its commands. Settings: `settings.json` in the app's
   config folder (`%APPDATA%\local.moult.desktop`).
 - `src/`: the React interface. `model.ts` holds the sums, `DriveView.tsx` the tree,
   `Sunburst.tsx` the map, `Menu.tsx` the right-click menu.
-- `design/mockup.html`: the original mockup, with an SSH flow not built yet.
+- `design/mockup.html`: the original mockup, with an early idea of the SSH flow.
   Online copy: https://claude.ai/artifact/VUcrtMhxGWSLhMMrHatzAX
-- `design/network-mockup.html`: how network devices could look. Not built; its numbers are made up.
+- `design/network-mockup.html`: an early idea for the network page. Its numbers are made up.
 - `crates/moult-scan/src/repos.rs` compares repositories; `src-tauri/src/sync.rs` fetches and pushes.
 - `design/logo/`: the logo. The shell is hard to see at 16 px, so the taskbar needs a
   simpler version.
@@ -61,6 +68,11 @@ shows what is safe to delete and what it costs to get back.
   commit of every branch and tag, with no stash or uncommitted change. It is asked again just
   before removal. Files only Git ignores, such as `.env`, are named and must be ticked by hand.
 - Pushes never force and never commit. Git's own error text is never shown: it can hold a password.
+- Nothing about the owner's own network goes in the code: it must work for any server.
+- A server must show the host key the user confirmed, or Moult doesn't sign in. Passwords and
+  passphrases are never saved. Moult's key is sealed with Windows DPAPI for this account.
+- Commands sent to servers only read, use POSIX `sh`, and quote every path with `quote`.
+- Paths starting with `/` belong to a server: joined with `/`, and case matters.
 - "Select all" skips files that may hold something precious (`careful` in `model.ts`).
 - Nothing inside `.git`, `.ssh` or Windows' saved sign-ins can be deleted.
 - Cleaning takes item IDs, never paths. Each item is labelled again just before removal.
@@ -75,6 +87,7 @@ shows what is safe to delete and what it costs to get back.
 - A Windows Rust app with a graphically pleasing UI, inspired by `C:\Apps\WizTree`.
 - Show where storage is used, with helpful clean-up tools.
 - Show developer cache folders. If Docker is installed, help clean that too.
+- Network support must be generic, not made for the owner's own setup.
 - Support network servers over SSH. After signing in, use keys that are stored
   encrypted inside the app.
 

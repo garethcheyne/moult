@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/moult-scan", "crates/moult-clean", "src-tauri"]
+members = ["crates/moult-scan", "crates/moult-clean", "crates/moult-remote", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

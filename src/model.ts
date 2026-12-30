@@ -57,6 +57,12 @@ export type Repo = {
   /** Set if this is only the files directly in a folder: their size. */
   loose: number | null
 }
+/** A server Moult has its own key for. */
+export type Device = { id: string; name: string; host: string; port: number; user: string }
+export type Disk = { path: string; total: number; used: number; free: number }
+/** What a server says about itself. */
+export type Look = { name: string; system: string; disks: Disk[]; network: string[]; admin: boolean; docker: Item[] }
+export type HostKey = { key: string; fingerprint: string; kind: string; known: boolean | null }
 /** Files Windows keeps memory in. */
 export type Memory = {
   pageBytes: number
@@ -142,26 +148,49 @@ export function groups(items: Item[]): Node[] {
     .sort((a, b) => b.bytes - a.bytes)
 }
 
+/** Paths on a server start with `/`; those on this PC with a drive. */
+const slash = (path: string) => (path.startsWith('/') ? '/' : '\\')
+/** Case matters on a server. */
+const fold = (path: string) => (path.startsWith('/') ? path : path.toLowerCase())
+export const same = (a: string, b: string) => fold(a) === fold(b)
+export function parentOf(path: string): string | null {
+  const s = slash(path)
+  const p = path.endsWith(s) ? path.slice(0, -1) : path
+  const cut = p.lastIndexOf(s)
+  if (s === '/') return cut < 0 ? null : p.slice(0, cut) || '/'
+  return cut < 0 ? null : cut === 2 ? p.slice(0, 3) : p.slice(0, cut)
+}
+export const nameOf = (path: string) => path.replace(/[\\/]$/, '').split(slash(path)).pop() || path
+/** Whether a path is a folder or something in it. */
+const holds = (base: string, path: string) => path === base || path.startsWith(base.endsWith(slash(base)) ? base : base + slash(base))
+
+/** Reads “me@server:2222” typed into one box. */
+export function address(text: string): { host: string; user?: string; port?: number } {
+  const [, user, bare, port] = /^(?:ssh:\/\/)?(?:([^@\s]+)@)?(\[[^\]]+\]|[^:\s]+)(?::(\d+))?\/?$/.exec(text.trim()) ?? []
+  return bare ? { host: bare, user, port: port ? Number(port) : undefined } : { host: text.trim() }
+}
+
 export type Places = ReturnType<typeof places>
 
 /** Looks up what a scan found by folder. */
 export function places(items: Item[]) {
   const byPath = new Map<string, Item[]>()
   for (const i of items) {
-    const key = i.path?.toLowerCase()
+    const key = i.path && fold(i.path)
     if (key) byPath.set(key, [...(byPath.get(key) ?? []), i])
   }
   const list = [...byPath]
   /** The one item at a path. Temp holds two, so it has none. */
   const at = (path: string) => {
-    const found = byPath.get(path.toLowerCase())
+    const found = byPath.get(fold(path))
     return found?.length === 1 ? found[0] : undefined
   }
   return {
     at,
     /** The label of a path, or of the found folder it is inside. */
     kind(path: string): Kind {
-      for (let p = path; p.length > 2; p = p.slice(0, Math.max(0, p.lastIndexOf('\\')))) {
+      const s = slash(path)
+      for (let p = path; p.length > 1; p = p.slice(0, Math.max(0, p.lastIndexOf(s)))) {
         const i = at(p)
         if (i) return i.safety
       }
@@ -169,13 +198,13 @@ export function places(items: Item[]) {
     },
     /** What inside a folder can be cleaned in bulk. */
     inside(path: string) {
-      const base = path.toLowerCase().replace(/\\$/, '')
-      return list.flatMap(([p, found]) => (p === base || p.startsWith(base + '\\') ? found.filter((i) => easy(i) && canAdd(i)) : []))
+      const base = fold(path)
+      return list.flatMap(([p, found]) => (holds(base, p) ? found.filter((i) => easy(i) && canAdd(i)) : []))
     },
     /** Bytes inside a folder that can be cleaned in bulk. */
     within(path: string) {
-      const base = path.toLowerCase().replace(/\\$/, '')
-      return list.reduce((n, [p, found]) => (p === base || p.startsWith(base + '\\') ? n + total(found.filter((i) => easy(i) && canAdd(i))) : n), 0)
+      const base = fold(path)
+      return list.reduce((n, [p, found]) => (holds(base, p) ? n + total(found.filter((i) => easy(i) && canAdd(i))) : n), 0)
     },
   }
 }

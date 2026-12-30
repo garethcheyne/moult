@@ -4,6 +4,9 @@
 //! up, so files with several names count once and online-only files count as
 //! nothing. Works without administrator rights, but some folders stay closed.
 
+mod built;
+pub use built::Builder;
+
 use std::{
     cmp::Reverse,
     collections::BinaryHeap,
@@ -276,11 +279,24 @@ impl DriveScan {
     }
 }
 
+/// Whether a path is on a server, where names are joined with `/` and case matters.
+fn remote(path: &Path) -> bool {
+    path.to_str().is_some_and(|p| p.starts_with('/'))
+}
+
+fn join(parent: &Path, name: &str) -> PathBuf {
+    if remote(parent) {
+        let p = parent.to_string_lossy();
+        return format!("{}/{name}", p.trim_end_matches('/')).into();
+    }
+    parent.join(name)
+}
+
 impl Big {
     fn entry(&self, parent: &Path) -> Entry {
         Entry {
             name: self.name.to_string(),
-            path: parent.join(&*self.name),
+            path: join(parent, &self.name),
             bytes: self.bytes,
             files: 1,
             modified: self.modified,
@@ -320,7 +336,7 @@ impl Dir {
         let mut e = self.entry(path);
         if depth > 0 {
             let dirs = self.dirs.iter().take_while(|d| d.bytes >= min);
-            e.children = dirs.map(|d| d.nested(e.path.join(&*d.name), depth - 1, min)).collect();
+            e.children = dirs.map(|d| d.nested(join(&e.path, &d.name), depth - 1, min)).collect();
             e.children
                 .extend(self.big.iter().take_while(|b| b.bytes >= min).map(|b| b.entry(&e.path)));
             e.children.sort_by_key(|c| Reverse(c.bytes));
@@ -373,6 +389,17 @@ impl Tree {
         self.biggest.retain(|f| !f.path.starts_with(path));
     }
     fn find(&self, path: &Path) -> Option<&Dir> {
+        if remote(&self.path) {
+            let root = self.path.to_str()?.trim_end_matches('/');
+            let inside = path.to_str()?.strip_prefix(root)?;
+            if !inside.is_empty() && !inside.starts_with('/') {
+                return None;
+            }
+            return inside
+                .split('/')
+                .filter(|n| !n.is_empty())
+                .try_fold(&self.root, |d, n| d.dirs.iter().find(|x| *x.name == *n));
+        }
         path.strip_prefix(&self.path)
             .ok()?
             .components()
@@ -391,21 +418,25 @@ impl Tree {
         Some(d.nested(path.into(), 3, (d.bytes / 400).max(1)))
     }
     /// What is directly inside a folder, largest first, at most `limit` entries.
-    /// Folders have their size from the scan; files are read now.
+    /// Folders have their size from the scan; files are read now, except on a server.
     pub fn list(&self, path: &Path, limit: usize) -> Option<Entry> {
         let d = self.find(path)?;
         let mut e = d.entry(path.into());
-        e.children = d.dirs.iter().map(|d| d.entry(path.join(&*d.name))).collect();
-        sys::list(path, |f| {
-            if !f.folder && f.bytes > 0 {
-                let big = Big {
-                    bytes: f.bytes,
-                    modified: f.modified,
-                    name: f.name.into(),
-                };
-                e.children.push(big.entry(path));
-            }
-        });
+        e.children = d.dirs.iter().map(|d| d.entry(join(path, &d.name))).collect();
+        if remote(path) {
+            e.children.extend(d.big.iter().map(|b| b.entry(path)));
+        } else {
+            sys::list(path, |f| {
+                if !f.folder && f.bytes > 0 {
+                    let big = Big {
+                        bytes: f.bytes,
+                        modified: f.modified,
+                        name: f.name.into(),
+                    };
+                    e.children.push(big.entry(path));
+                }
+            });
+        }
         e.children.sort_by_key(|c| Reverse(c.bytes));
         e.children.truncate(limit);
         Some(e)

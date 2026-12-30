@@ -2,13 +2,15 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   LABEL, ago, canAdd, easy, gains, groups, onDrive, owners, size, total,
-  type Docker, type Drive, type Item, type Message, type Outcome, type Owned,
+  type Device, type Docker, type Drive, type Item, type Message, type Outcome, type Owned,
 } from './model'
 import { DockerView } from './DockerView'
 import { GitView, useRepos } from './GitView'
 import { DriveView, FilesView } from './DriveView'
 import { Menu, Remove, RemoveMany, Uninstall, actionsFor, menuAt, type MenuAt, type Target } from './Menu'
 import { Dialog, Dot, Key, ListRow, type Ctx } from './ui'
+import { NetworkView } from './NetworkView'
+import { AddDevice } from './AddDevice'
 import { WindowsView } from './WindowsView'
 
 type Tab = 'drive' | 'files' | 'dev' | 'docker' | 'windows' | 'git'
@@ -37,6 +39,9 @@ export function App() {
   const [many, setMany] = useState<{ targets: Target[]; forGood: boolean } | null>(null)
   const [owned, setOwned] = useState<Owned[]>([])
   const [leaving, setLeaving] = useState<Owned | null>(null)
+  const [devices, setDevices] = useState<Device[]>([])
+  const [deviceId, setDeviceId] = useState('')
+  const [adding, setAdding] = useState(false)
   const [single, setSingle] = useState<Item[] | null>(null)
   const run = useRef(0)
 
@@ -75,6 +80,7 @@ export function App() {
     if (live()) setScanning(false)
   }, [])
   useEffect(() => void scan(), [scan])
+  useEffect(() => void invoke<Device[]>('devices').then(setDevices, (e) => setError(String(e))), [])
 
   const drive = info.drives.find((d) => d.name === driveName) ?? info.drives[0]
   const items = useMemo(() => (drive ? onDrive(found.items, drive.name, found.docker) : []), [found, drive])
@@ -151,7 +157,8 @@ export function App() {
     docker: f.docker && { ...f.docker, usedBytes: f.docker.usedBytes && Math.max(0, f.docker.usedBytes - gone.bytes) },
     items: f.items.filter((i) => i.id !== gone.id).map((i) => (i.safety === 'compact' ? { ...i, bytes: i.bytes + gone.bytes } : i)),
   }))
-  const git = useRepos(tab === 'git', info.roots, setError)
+  const device = devices.find((d) => d.id === deviceId)
+  const git = useRepos(tab === 'git' && !device, info.roots, setError)
   const version = (drive && trees[drive.name]) || 0
 
   if (!drive) return <main className="empty">{error || 'Starting…'}</main>
@@ -161,17 +168,32 @@ export function App() {
         <div className="brand"><Mark />Moult</div>
         <h3>Drives</h3>
         {info.drives.map((d) => (
-          <button key={d.name} className="drive" aria-pressed={d === drive} onClick={() => setDriveName(d.name)}>
+          <button key={d.name} className="drive" aria-pressed={!device && d === drive} onClick={() => { setDeviceId(''); setDriveName(d.name) }}>
             <b>{d.name}</b>
             <span className="gauge"><i style={{ width: `${100 - (100 * d.free) / d.total}%` }} /></span>
             <small className="dim">{size(d.free)} free</small>
           </button>
         ))}
+        <h3>Network</h3>
+        {devices.map((d) => (
+          <button key={d.id} className="drive" aria-pressed={d === device} onClick={() => setDeviceId(d.id)}>
+            <b>{d.name}</b>
+            <small className="dim">{d.user} at {d.host}</small>
+          </button>
+        ))}
+        <button className="plain" onClick={() => setAdding(true)}>Add a server…</button>
         <h3>Project folders</h3>
         <button className="plain" onClick={() => setDialog('folders')}>
           {info.roots.length === 1 ? '1 folder' : `${info.roots.length} folders`}, change
         </button>
       </nav>
+      {device ? (
+        <NetworkView key={device.id} device={device} ctx={ctx} onRemoved={() => {
+          setDevices((l) => l.filter((d) => d.id !== device.id))
+          setDeviceId('')
+        }} />
+      ) : (
+      <>
       <main>
         <div className="top">
           <div>
@@ -220,6 +242,16 @@ export function App() {
           </>
         )}
       </footer>
+      </>
+      )}
+      {adding && (
+        <AddDevice onClose={(added) => {
+          setAdding(false)
+          if (!added) return
+          setDevices((l) => [...l, added])
+          setDeviceId(added.id)
+        }} />
+      )}
       {dialog === 'folders' && (
         <Folders roots={info.roots} onClose={() => setDialog(null)} onSave={async (roots) => {
           setDialog(null)

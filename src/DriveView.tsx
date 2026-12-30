@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { LABEL, ago, canAdd, careful, places, size, type Entry, type Item, type Kind, type Places } from './model'
+import { LABEL, ago, canAdd, careful, nameOf, parentOf, places, same, size, type Entry, type Item, type Kind, type Places } from './model'
 import { Sunburst, ZOOM_MS, type Slice } from './Sunburst'
 import { AppTag, Key, ListRow, type Ctx } from './ui'
 
@@ -13,19 +13,13 @@ const ABOUT: Record<string, string> = {
   winsxs: 'Windows component store',
   '$recycle.bin': 'Recycle Bin',
 }
-const parentOf = (path: string) => {
-  const cut = path.replace(/\\$/, '').lastIndexOf('\\')
-  return cut < 0 ? null : cut === 2 ? path.slice(0, 3) : path.slice(0, cut)
-}
-const nameOf = (path: string) => path.replace(/\\$/, '').split('\\').pop() ?? path
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-type Props = { root: string; version: number; partial: boolean; used: number; items: Item[] } & Ctx
+type Props = { root: string; version: number; partial: boolean; used: number; items: Item[]; start?: string } & Ctx
 
 /** The whole drive: a folder tree beside a map of the same folders. */
-export function DriveView({ root, version, partial, used, items, ...ctx }: Props) {
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
-  const [focus, setFocus] = useState(root)
+export function DriveView({ root, version, partial, used, items, start = root, ...ctx }: Props) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => way(start, root))
+  const [focus, setFocus] = useState(start)
   const [map, setMap] = useState<Entry | null>(null)
   const where = useMemo(() => places(items), [items])
   const shown = useRef('')
@@ -34,7 +28,7 @@ export function DriveView({ root, version, partial, used, items, ...ctx }: Props
   useEffect(() => {
     let live = true
     const wait = shown.current && shown.current !== focus ? new Promise((r) => setTimeout(r, ZOOM_MS)) : null
-    void invoke<Entry | null>('folder_map', { path: focus }).then(async (e) => {
+    void invoke<Entry | null>('folder_map', { path: focus, place: ctx.place }).then(async (e) => {
       await wait
       if (!live) return
       if (e) {
@@ -43,7 +37,7 @@ export function DriveView({ root, version, partial, used, items, ...ctx }: Props
       } else if (!partial) setFocus(root) // It’s gone.
     })
     return () => void (live = false)
-  }, [focus, version, root, partial])
+  }, [focus, version, root, partial, ctx.place])
 
   const toggle = (path: string) =>
     setOpen((old) => {
@@ -54,11 +48,7 @@ export function DriveView({ root, version, partial, used, items, ...ctx }: Props
   const go = (path: string) => {
     setFocus(path)
     // Open every folder on the way, so the tree shows the same place.
-    setOpen((old) => {
-      const next = new Set(old)
-      for (let p: string | null = path; p && !same(p, root); p = parentOf(p)) next.add(p)
-      return next
-    })
+    setOpen((old) => new Set([...old, ...way(path, root)]))
   }
   const slice = (e: Entry): Slice => {
     const item = where.at(e.path)
@@ -91,12 +81,19 @@ export function DriveView({ root, version, partial, used, items, ...ctx }: Props
           summary={can ? `${size(can)} can go` : map.files ? `${map.files.toLocaleString()} files` : ''}
           back={parent ? nameOf(parent) : undefined} onBack={() => parent && go(parent)}
           onMenu={(e, n) => ctx.menu(e, { path: n.id, name: n.name, bytes: n.bytes, folder: folders.has(n.id), item: where.at(n.id) })}
-          onPick={(n) => { if (folders.has(n.id)) go(n.id); else void ctx.reveal(n.id) }}
+          onPick={(n) => { if (folders.has(n.id)) go(n.id); else if (!ctx.place) void ctx.reveal(n.id) }}
         />
         <Key kinds={['other', 'rebuild', 'download', 'data', 'keep']} />
       </div>
     </div>
   )
+}
+
+/** Every folder from a path up to the root, the root left out. */
+function way(path: string, root: string) {
+  const out = new Set<string>()
+  for (let p: string | null = path; p && !same(p, root); p = parentOf(p)) out.add(p)
+  return out
 }
 
 /** Arrow keys, as in Explorer: up and down move, right opens, left closes. */
@@ -134,9 +131,9 @@ function Folder({ path, level, total, ...p }: FolderProps) {
   const [entry, setEntry] = useState<Entry | null>(null)
   useEffect(() => {
     let live = true
-    void invoke<Entry | null>('folder_list', { path }).then((e) => live && (e || !p.partial) && setEntry(e))
+    void invoke<Entry | null>('folder_list', { path, place: p.place }).then((e) => live && (e || !p.partial) && setEntry(e))
     return () => void (live = false)
-  }, [path, p.version, p.partial])
+  }, [path, p.version, p.partial, p.place])
   if (!entry) return null
   const whole = total ?? entry.bytes
   const rest = entry.bytes - entry.children.reduce((n, c) => n + c.bytes, 0)
@@ -148,7 +145,7 @@ function Folder({ path, level, total, ...p }: FolderProps) {
       ))}
       {rest > 2 ** 20 && <Extra level={level} name="Smaller items" bytes={rest} whole={whole} />}
       {closed > 2 ** 28 && (
-        <Extra level={level} name={p.partial ? 'Not measured yet' : 'Protected by Windows'} note={p.partial ? undefined : 'Moult can’t read these folders without administrator rights'} bytes={closed} whole={whole} />
+        <Extra level={level} name={p.partial ? 'Not measured yet' : p.place ? 'Not measured' : 'Protected by Windows'} note={p.partial ? undefined : p.place ? 'Folders this account can’t open, or space shared with another disk' : 'Moult can’t read these folders without administrator rights'} bytes={closed} whole={whole} />
       )}
     </>
   )
@@ -169,7 +166,7 @@ function Line({ entry: e, level, whole, ...p }: { entry: Entry; whole: number } 
   const app = p.apps.at(e.path)
   const note = item ? LABEL[item.safety] : can > 0 ? `${size(can)} can go` : app ? '' : about
   const more = [e.path, app && (app.missing ? `Made by ${app.app}, which Windows doesn’t list as installed` : app.program ? `${app.app} is installed here` : `Used by ${app.app}`), item?.note, about, e.unreadable > 0 && `${e.unreadable.toLocaleString()} folders inside couldn’t be read`].filter(Boolean).join('\n')
-  const press = () => (e.folder ? (here && open ? p.toggle(e.path) : p.go(e.path)) : void p.reveal(e.path))
+  const press = () => (e.folder ? (here && open ? p.toggle(e.path) : p.go(e.path)) : !p.place && void p.reveal(e.path))
   return (
     <>
       <div ref={ref} className={here ? 'tree-row here' : 'tree-row'} title={more} onContextMenu={(ev) => p.menu(ev, { path: e.path, name: e.name, bytes: e.bytes, folder: e.folder, item })} role="treeitem" aria-level={level} aria-expanded={e.folder ? open : undefined}>
@@ -184,13 +181,15 @@ function Line({ entry: e, level, whole, ...p }: { entry: Entry; whole: number } 
           {app && <AppTag app={app} />}
           {note && <small className={`tag ${item ? item.safety : can > 0 ? 'can' : ''}`}>{note}</small>}
         </span>
-        <small className="dim wide">{e.folder ? e.files.toLocaleString() : ''}</small>
+        <small className="dim wide">{e.folder && e.files ? e.files.toLocaleString() : ''}</small>
         <small className="dim wide">{e.modified ? ago(e.modified) : ''}</small>
         <span className="num">{size(e.bytes)}</span>
         <Share bytes={e.bytes} whole={whole} kind={kind} />
         {item && canAdd(item)
           ? <button className={added ? 'in' : ''} aria-pressed={added} aria-label={`${added ? 'Remove' : 'Add'} ${e.name}`} onClick={() => p.toggleItems([item])}>{added ? 'Selected' : 'Select'}</button>
-          : <button className="plain show" aria-label={`Show ${e.name} in Explorer`} onClick={() => p.reveal(e.path)}>Show</button>}
+          : p.place
+            ? <button className="plain show" aria-label={`Copy the path of ${e.name}`} onClick={() => p.reveal(e.path)}>Copy</button>
+            : <button className="plain show" aria-label={`Show ${e.name} in Explorer`} onClick={() => p.reveal(e.path)}>Show</button>}
       </div>
       {open && e.folder && <Folder path={e.path} level={level + 1} {...p} />}
     </>

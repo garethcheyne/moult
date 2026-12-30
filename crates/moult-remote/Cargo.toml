@@ -1,0 +1,16 @@
+[package]
+name = "moult-remote"
+description = "Signs in to servers over SSH and measures their disks. Changes nothing there except its own key"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+moult-scan = { path = "../moult-scan" }
+russh = { version = "0.67", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["net", "time", "rt", "macros"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread"] }

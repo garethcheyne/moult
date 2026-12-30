@@ -8,10 +8,9 @@
 use std::{
     collections::HashSet,
     fs,
-    io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    time::{Duration, Instant},
+    process::Command,
+    time::Duration,
 };
 
 use rayon::prelude::*;
@@ -20,7 +19,9 @@ use serde::Serialize;
 use crate::{
     inside,
     projects::{outermost, output},
-    quiet, Progress,
+    quiet,
+    run::Halt,
+    Progress,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -794,34 +795,8 @@ fn ask(path: &Path, args: &[&str]) -> Option<String> {
 
 /// Success, output and errors. Nothing if it didn't start or took too long.
 fn run(c: &mut Command, input: Option<&str>, secs: u64) -> Option<(bool, String, String)> {
-    if input.is_some() {
-        c.stdin(Stdio::piped());
-    }
-    let mut child = c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
-    let read = |mut p: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut b = Vec::new();
-            let _ = p.read_to_end(&mut b);
-            String::from_utf8_lossy(&b).into_owned()
-        })
-    };
-    let out = read(Box::new(child.stdout.take()?));
-    let err = read(Box::new(child.stderr.take()?));
-    if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
-        let _ = pipe.write_all(text.as_bytes());
-    }
-    let end = Instant::now() + Duration::from_secs(secs);
-    loop {
-        match child.try_wait().ok()? {
-            Some(s) => return Some((s.success(), out.join().ok()?, err.join().ok()?)),
-            None if Instant::now() < end => std::thread::sleep(Duration::from_millis(10)),
-            None => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
+    let d = crate::run::run(c, input, Duration::from_secs(secs), Halt::All).ok()?;
+    Some((d.ok(), d.out, d.err))
 }
 
 #[cfg(all(test, windows))]

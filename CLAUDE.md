@@ -44,6 +44,7 @@ shows what is safe to delete and what it costs to get back.
 
 - `crates/moult-scan/`: the scanner. Only reads. `projects.rs` holds the build folder
   rules, `caches.rs` the cache locations, `docker.rs` Docker and its virtual disk.
+- `crates/moult-scan/src/run.rs`: runs other programs with a time limit. Use it, not `Command::output`.
 - `crates/moult-scan/src/inside.rs`: what would be lost inside a build folder: other repositories, Terraform state.
 - `crates/moult-scan/src/rules.rs`: which built-in rules are off, and the user's own. `src-tauri/src/rules.rs`
   checks and saves them.
@@ -98,6 +99,10 @@ shows what is safe to delete and what it costs to get back.
 - Space inside Docker's virtual disk is shown apart from drive space: removing images or
   build cache frees nothing in Windows until the disk is compacted.
 - node_modules files hard-linked to the pnpm store count once, under the store.
+- `Size.bytes` is what removing a folder frees: a hard-linked file counts once, and only if all its names are
+  inside. The rest is `elsewhere`. Only files from 16 KB are asked, as opening every file made scans far slower.
+- A tool that runs too long is stopped with everything it started (`Halt::All`). For Docker and WSL only the
+  command is (`Halt::One`), or stopping it would end Docker Desktop. A deletion on a server has no time limit.
 - A new build folder rule needs a project file beside it, and `true` (Git must ignore it) if the name is common.
   Leave out folders that can hold more than build output; the list is above `RULES` in `projects.rs`.
 - Never delete a user's folder by hand: Windows' record would stay, and break their next sign-in. Anyone signed

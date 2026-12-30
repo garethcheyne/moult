@@ -26,6 +26,7 @@ fn a_cache_somewhere_protected_is_refused() {
             note: String::new(),
             command: None,
             last_active: None,
+            elsewhere: 0,
             shared: false,
             unreadable: 0,
         };

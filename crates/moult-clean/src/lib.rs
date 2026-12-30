@@ -28,9 +28,14 @@ use std::{
     env, fs, io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU32, AtomicU64, Ordering},
+    time::Duration,
 };
 
-use moult_scan::{quiet, size, still_valid, Area, Clean, Item, Progress, Rules, REMOVING};
+use moult_scan::{
+    quiet,
+    run::{run, Halt, Stop},
+    size, still_valid, Area, Clean, Item, Progress, Rules, REMOVING,
+};
 use rayon::prelude::*;
 use serde::Serialize;
 use windows_sys::Win32::{
@@ -54,7 +59,7 @@ pub enum Status {
 pub struct Outcome {
     pub id: String,
     pub status: Status,
-    /// Bytes freed. Files shared with the pnpm store don't count. For Docker
+    /// Bytes freed. Files that still have a name somewhere else don't count. For Docker
     /// this is space inside its virtual disk, not on the drive.
     pub freed: u64,
     /// Why it wasn't fully cleaned.
@@ -103,7 +108,7 @@ fn outcome(i: &Item, status: Status, freed: u64, reason: Option<String>) -> Outc
     Outcome {
         id: i.id.clone(),
         status,
-        freed: if i.shared { 0 } else { freed },
+        freed,
         reason,
     }
 }
@@ -170,6 +175,9 @@ fn why(e: io::Error) -> String {
     }
 }
 
+/// Far longer than a full cache needs, but a tool that hangs mustn't keep Moult busy for ever.
+const TOOL: Duration = Duration::from_secs(30 * 60);
+
 fn command<'a>(i: &Item, path: &Path, tool: &Path, args: impl Iterator<Item = &'a str>) -> Outcome {
     let measure = || {
         if path.exists() {
@@ -179,25 +187,27 @@ fn command<'a>(i: &Item, path: &Path, tool: &Path, args: impl Iterator<Item = &'
         }
     };
     let before = measure();
-    let run = quiet(tool)
-        .args(args)
-        // Away from any project, whose settings could point the tool elsewhere.
-        .current_dir(env::temp_dir())
-        .output();
+    // Away from any project, whose settings could point the tool elsewhere.
+    let run = run(
+        quiet(tool).args(args).current_dir(env::temp_dir()),
+        None,
+        TOOL,
+        Halt::All,
+    );
     let freed = before.saturating_sub(measure());
+    let part = if freed > 0 { Status::Partly } else { Status::Skipped };
     match run {
-        Ok(o) if o.status.success() => outcome(i, Status::Cleaned, freed, None),
+        Ok(o) if o.ok() => outcome(i, Status::Cleaned, freed, None),
         Ok(o) => {
-            let text = String::from_utf8_lossy(&o.stderr);
-            let line = text
+            let line = o
+                .err
                 .lines()
                 .map(str::trim)
                 .find(|l| !l.is_empty())
                 .unwrap_or("no message");
-            let status = if freed > 0 { Status::Partly } else { Status::Skipped };
             outcome(
                 i,
-                status,
+                part,
                 freed,
                 Some(format!(
                     "Its tool reported: {}",
@@ -205,7 +215,14 @@ fn command<'a>(i: &Item, path: &Path, tool: &Path, args: impl Iterator<Item = &'
                 )),
             )
         }
-        Err(e) => skipped(i, &format!("Its tool didn’t start: {e}")),
+        Err(Stop::Start(e)) => skipped(i, &format!("Its tool didn’t start: {e}")),
+        Err(Stop::Late) => {
+            let why = format!(
+                "Its tool hadn’t finished after {} minutes, so Moult stopped it",
+                TOOL.as_secs() / 60
+            );
+            outcome(i, part, freed, Some(why))
+        }
     }
 }
 
@@ -371,10 +388,12 @@ fn file(path: &Path, meta: &fs::Metadata, total: &Tally) {
             }
         })
     };
+    // Space comes back only with the last name of a file.
+    let frees = !meta.is_symlink() && !online_only(meta) && size::names(path).is_none_or(|n| n == 1);
     // Never clear attributes through a link: that would change its target.
     if delete().is_ok() || (!meta.is_symlink() && unlock(path).is_ok() && delete().is_ok()) {
         total.gone.fetch_add(1, Ordering::Relaxed);
-        if !meta.is_symlink() {
+        if frees {
             total.freed.fetch_add(meta.len(), Ordering::Relaxed);
         }
     } else {
@@ -428,6 +447,18 @@ mod tests {
             .output()
             .unwrap();
         assert!(ok.status.success());
+    }
+
+    #[test]
+    fn shared_files_free_nothing_until_their_last_name_goes() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        fs::create_dir_all(p("a")).unwrap();
+        fs::write(p("a/one"), vec![1; 100_000]).unwrap();
+        fs::hard_link(p("a/one"), p("store")).unwrap();
+        fs::write(p("a/own"), vec![1; 7_000]).unwrap();
+        assert_eq!(purge(&p("a")).unwrap().freed, 7_000);
+        assert_eq!(purge(&p("store")).unwrap().freed, 100_000);
     }
 
     #[test]

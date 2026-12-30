@@ -4,7 +4,7 @@ import { address, ago, byHand, byKind, canAdd, careful, easy, gains, nameOf, onD
 const GB = 2 ** 30
 const item = (o: Partial<Item>): Item => ({
   id: Math.random().toString(), area: 'build', group: '.next', name: 'x', path: 'C:\\x', bytes: GB, safety: 'rebuild', clean: 'folder',
-  note: '', command: null, lastActive: null, shared: false, unreadable: 0, ...o,
+  note: '', command: null, lastActive: null, shared: false, elsewhere: 0, unreadable: 0, ...o,
 })
 
 test('files shared with the pnpm store are not counted twice or added in bulk', () => {

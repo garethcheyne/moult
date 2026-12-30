@@ -424,8 +424,12 @@ pub fn scan(rules: &Rules, progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
     let (Some(home), Some(local)) = (var("USERPROFILE"), var("LOCALAPPDATA")) else {
         return;
     };
-    let send = |c: Cache, s: Size| {
-        if !progress.is_cancelled() && !is_off(rules, c.name) && (s.bytes > 0 || s.unreadable > 0) {
+    let send = |c: Cache, mut s: Size| {
+        if c.name == "pnpm store" {
+            // Projects' files are linked from here, so this is where they count.
+            s.bytes += std::mem::take(&mut s.elsewhere);
+        }
+        if !progress.is_cancelled() && !is_off(rules, c.name) && (s.bytes + s.elsewhere > 0 || s.unreadable > 0) {
             emit(Event::Item(Item {
                 id: format!("{}|{}", c.path.display(), c.name),
                 area: Area::Cache,
@@ -437,6 +441,7 @@ pub fn scan(rules: &Rules, progress: &Progress, emit: &(dyn Fn(Event) + Sync)) {
                 note: c.note.into(),
                 command: c.command.map(Into::into),
                 last_active: (s.newest > 0).then_some(s.newest),
+                elsewhere: s.elsewhere,
                 shared: false,
                 unreadable: s.unreadable,
                 path: Some(c.path),

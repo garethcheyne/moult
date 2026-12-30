@@ -316,6 +316,9 @@ pub fn offer(items: &mut [Item]) {
     }
 }
 
+/// How much of what a command prints is kept.
+const ANSWER: usize = 1 << 20;
+
 /// Deletes one pick. `seen` is the command the user agreed to: any other stops it.
 pub async fn run(link: &Link, facts: &Facts, pick: &Pick, seen: &str) -> Outcome {
     let end = |status, freed, reason: Option<String>| Outcome {
@@ -344,7 +347,9 @@ pub async fn run(link: &Link, facts: &Facts, pick: &Pick, seen: &str) -> Outcome
     // No time limit: a large folder can take long, and stopping half-way helps nobody.
     let done = link.stream(&script, |p| {
         if let moult_remote::Part::Out(b) = p {
-            out.extend_from_slice(b);
+            // Only the start is used. Never stop here, as that could leave the work half done.
+            let room = ANSWER.saturating_sub(out.len());
+            out.extend_from_slice(&b[..b.len().min(room)]);
         }
         true
     });
@@ -359,7 +364,7 @@ pub async fn run(link: &Link, facts: &Facts, pick: &Pick, seen: &str) -> Outcome
 /// Checks a path once more, then runs the command and measures what it freed.
 fn script(path: &str, command: &str, keep: bool) -> String {
     let parent = split(path).0;
-    // Files with other names elsewhere free nothing, so they are counted apart. A program in a
+    // Files that also have a name outside the folder free nothing, so they are counted apart. A program in a
     // container has the same file open under another path, so files are compared by their number.
     // Some programs' files can't be listed without being the administrator.
     format!(
@@ -373,7 +378,7 @@ case $l in "$f"|"$f"/*) echo "$l"; break;; esac; done)
 find "$p" -xdev \( -type f -o -type d \) -exec stat -c 'f %d:%i %n' {{}} + 2>/dev/null; }} | awk '$1=="o" {{o[$2]=1; next}} $1=="f" && ($2 in o) {{sub(/^f [^ ]* /, ""); print; exit}}')
 [ -z "$u" ] || {{ echo ::busy; printf '%s\n' "$u"; exit 0; }}
 kb() {{ du -skx "$p" 2>/dev/null | awk '{{n=$1}} END {{print n+0}}'; }}
-b=$(kb); s=$(find "$p" -xdev -type f -links +1 -exec du -k {{}} + 2>/dev/null | awk '{{n+=$1}} END {{print n+0}}')
+b=$(kb); s=$(find "$p" -xdev -type f -links +1 -exec stat -c '%i %h %b' {{}} + 2>/dev/null | awk '{{c[$1]++; h[$1]=$2; b[$1]=$3}} END {{for (i in c) if (c[i]<h[i]) n+=b[i]/2; printf "%d\n", n}}')
 e=$({{ {command}; }} 2>&1 >/dev/null); c=$?
 a=$(kb); l=0; {left}
 echo "::done $c $l $b $s $a"; printf '%s\n' "$e" | head -n 1"#,

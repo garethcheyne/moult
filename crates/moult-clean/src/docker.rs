@@ -6,7 +6,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use moult_scan::{docker::desktop, quiet, Item};
+use moult_scan::{
+    docker::desktop,
+    quiet,
+    run::{Halt, Stop},
+    Item,
+};
 use serde::Serialize;
 
 use crate::{on_path, outcome, skipped, Outcome, Status};
@@ -17,7 +22,7 @@ pub fn remove(i: &Item) -> Outcome {
     if !allowed(&words) {
         return skipped(i, "Moult doesn’t clean this");
     }
-    match run(docker().args(&words[1..])) {
+    match run(docker().args(&words[1..]), WORK) {
         Ok(_) => outcome(i, Status::Cleaned, i.bytes, None),
         Err(e) => skipped(i, &format!("Docker reported: {e}")),
     }
@@ -41,20 +46,35 @@ fn wsl() -> Command {
     c
 }
 
-/// The output, or the first line of what went wrong.
-fn run(c: &mut Command) -> Result<String, String> {
-    let o = c
-        .current_dir(std::env::temp_dir())
-        .output()
-        .map_err(|e| format!("it didn’t start: {e}"))?;
-    let text = String::from_utf8_lossy(&o.stdout).into_owned();
-    if o.status.success() {
-        return Ok(text);
+/// The output, or the first line of what went wrong. Only the command itself is stopped if it takes
+/// longer than `secs`: Docker's service does the work, and starting Docker Desktop must not end it.
+fn run(c: &mut Command, secs: u64) -> Result<String, String> {
+    let limit = Duration::from_secs(secs);
+    let o = match moult_scan::run::run(c.current_dir(std::env::temp_dir()), None, limit, Halt::One) {
+        Ok(o) => o,
+        Err(Stop::Start(e)) => return Err(format!("it didn’t start: {e}")),
+        Err(Stop::Late) => {
+            return Err(format!(
+                "no answer after {} minutes. It may still be working on it.",
+                secs.div_ceil(60)
+            ))
+        }
+    };
+    if o.ok() {
+        return Ok(o.out);
     }
-    let err = String::from_utf8_lossy(&o.stderr);
-    let mut lines = err.lines().chain(text.lines()).map(str::trim).filter(|l| !l.is_empty());
+    let mut lines = o
+        .err
+        .lines()
+        .chain(o.out.lines())
+        .map(str::trim)
+        .filter(|l| !l.is_empty());
     Err(lines.next().unwrap_or("no message").chars().take(200).collect())
 }
+
+/// Seconds for a question, and for work that can take long.
+const ASK: u64 = 60;
+const WORK: u64 = 30 * 60;
 
 /// What stops while the disk is compacted.
 #[derive(Debug, Serialize)]
@@ -108,14 +128,20 @@ struct Container {
 }
 
 fn running(context: &str) -> Result<Vec<Container>, String> {
-    let ids = run(docker().args(["--context", context, "ps", "--quiet", "--no-trunc"]))?;
+    let ids = run(
+        docker().args(["--context", context, "ps", "--quiet", "--no-trunc"]),
+        ASK,
+    )?;
     if ids.trim().is_empty() {
         return Ok(Vec::new());
     }
     let format = "{{.Id}} {{.HostConfig.AutoRemove}} {{.Name}}";
-    let list = run(docker()
-        .args(["--context", context, "container", "inspect", "--format", format])
-        .args(ids.split_whitespace()))?;
+    let list = run(
+        docker()
+            .args(["--context", context, "container", "inspect", "--format", format])
+            .args(ids.split_whitespace()),
+        ASK,
+    )?;
     containers(&list).ok_or_else(|| "Docker didn’t say which containers are running.".into())
 }
 fn containers(list: &str) -> Option<Vec<Container>> {
@@ -131,11 +157,14 @@ fn containers(list: &str) -> Option<Vec<Container>> {
 }
 
 fn systems(must_run: bool) -> Result<Vec<String>, String> {
-    match wsl().args(["--list", "--running", "--quiet"]).output() {
-        Ok(o) if must_run && !o.status.success() => Err("WSL didn’t say what is running.".into()),
+    let mut c = wsl();
+    c.args(["--list", "--running", "--quiet"]);
+    match moult_scan::run::run(&mut c, None, Duration::from_secs(ASK), Halt::One) {
+        Ok(o) if must_run && !o.ok() => Err("WSL didn’t say what is running.".into()),
         // It reports failure when nothing is running.
-        Ok(o) => Ok(others(&String::from_utf8_lossy(&o.stdout), o.status.success())),
-        Err(e) => Err(format!("Couldn’t ask WSL what is running: {e}")),
+        Ok(o) => Ok(others(&o.out, o.ok())),
+        Err(Stop::Start(e)) => Err(format!("Couldn’t ask WSL what is running: {e}")),
+        Err(Stop::Late) => Err("WSL didn’t answer. Restart the PC, then try again.".into()),
     }
 }
 fn others(list: &str, ok: bool) -> Vec<String> {
@@ -168,14 +197,14 @@ pub fn compact(agreed: &[String], lost: &[String], step: &dyn Fn(Step)) -> Resul
 
     step(Step::Trimming);
     let trim = ["-d", "docker-desktop", "-e", "/sbin/fstrim", "/mnt/docker-desktop-disk"];
-    run(wsl().args(trim)).map_err(|e| format!("Couldn’t mark the unused space, so nothing was stopped: {e}"))?;
+    run(wsl().args(trim), WORK).map_err(|e| format!("Couldn’t mark the unused space, so nothing was stopped: {e}"))?;
 
     step(Step::Stopping);
     let work = || {
-        run(docker().args(["desktop", "stop", "--timeout", "180"]))
+        run(docker().args(["desktop", "stop", "--timeout", "180"]), 240)
             .map_err(|e| format!("Docker Desktop didn’t stop: {e}"))?;
         same(false)?;
-        run(wsl().arg("--shutdown")).map_err(|e| format!("WSL didn’t stop: {e}"))?;
+        run(wsl().arg("--shutdown"), 180).map_err(|e| format!("WSL didn’t stop: {e}"))?;
         released(&disk)?;
         step(Step::Compacting(0.0));
         crate::compact::compact(&disk, &|p| step(Step::Compacting(p)))
@@ -208,13 +237,13 @@ fn released(disk: &Path) -> Result<(), String> {
 
 /// Starts Docker, and the containers that were running before.
 fn start(context: &str, ids: &[&str]) -> Result<(), String> {
-    run(docker().args(["desktop", "start", "--timeout", "300"]))
+    run(docker().args(["desktop", "start", "--timeout", "300"]), 360)
         .map_err(|e| format!("Docker Desktop didn’t start again, so open it yourself: {e}"))?;
     if ids.is_empty() {
         return Ok(());
     }
     // Containers already started by their own restart rule are left as they are.
-    run(docker().args(["--context", context, "start"]).args(ids))
+    run(docker().args(["--context", context, "start"]).args(ids), 10 * 60)
         .map(drop)
         .map_err(|e| format!("Docker is running, but some containers didn’t start: {e}"))
 }

@@ -7,6 +7,7 @@ use std::{
     collections::HashSet,
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use rayon::prelude::*;
@@ -14,6 +15,7 @@ use rayon::prelude::*;
 use crate::{
     inside, millis, quiet,
     rules::{Builtin, Rules},
+    run::{run, Halt},
     size, Area, Clean, Event, Item, Progress, Safety, REMOVING,
 };
 
@@ -510,7 +512,7 @@ pub fn label_now(path: &Path, rules: &Rules) -> Option<Safety> {
 fn measure(f: Found, project: &Path, root: &Path, project_newest: u64, progress: &Progress) -> Option<Item> {
     let dir_name = f.path.file_name()?.to_string_lossy().into_owned();
     let s = size::dir(&f.path, progress);
-    if progress.is_cancelled() || (s.bytes == 0 && s.unreadable == 0) {
+    if progress.is_cancelled() || (s.bytes + s.elsewhere == 0 && s.unreadable == 0) {
         return None;
     }
     let git = if f.in_git {
@@ -533,17 +535,21 @@ fn measure(f: Found, project: &Path, root: &Path, project_newest: u64, progress:
             .to_string_lossy()
             .into_owned(),
     };
+    // Small files aren't asked how many names they have, and pnpm links those too.
+    let pnpm = dir_name == "node_modules" && f.path.join(".pnpm").is_dir() && size::mostly_linked(&f.path);
+    let shared = pnpm || s.elsewhere > s.bytes;
     Some(Item {
         id: f.path.to_string_lossy().into_owned(),
         area: Area::Build,
-        shared: dir_name == "node_modules" && f.path.join(".pnpm").is_dir() && size::mostly_linked(&f.path),
+        shared,
+        elsewhere: if shared { 0 } else { s.elsewhere },
         group: if dir_name.starts_with(REMOVING) {
             "Interrupted cleans".into()
         } else {
             dir_name
         },
         name,
-        bytes: s.bytes,
+        bytes: if shared { s.bytes + s.elsewhere } else { s.bytes },
         safety,
         clean: if safety == Data { Clean::No } else { Clean::Folder },
         note: note.into(),
@@ -590,28 +596,27 @@ enum Git {
 
 fn ask_git(project: &Path, name: &str) -> Git {
     let git = |args: &[&str]| {
-        quiet("git")
-            // A repository's own config can name a program to run here; don't let it.
-            .args(["-c", "core.fsmonitor=false"])
+        let mut c = quiet("git");
+        // A repository's own config can name a program to run here; don't let it.
+        c.args(["-c", "core.fsmonitor=false"])
             .env("GIT_OPTIONAL_LOCKS", "0")
             .arg("-C")
             .arg(project)
-            .args(args)
-            .output()
-            .ok()
+            .args(args);
+        run(&mut c, None, Duration::from_secs(60), Halt::All).ok()
     };
     // Windows doesn't tell `Build` from `build`, so Git mustn't either.
     match git(&["ls-files", "--", &format!(":(icase,literal){name}")]) {
-        Some(o) if o.status.success() && !o.stdout.is_empty() => return Git::HasTracked,
-        Some(o) if o.status.success() => {}
+        Some(o) if o.ok() && !o.out.is_empty() => return Git::HasTracked,
+        Some(o) if o.ok() => {}
         _ => return Git::Failed,
     }
     // If a made-up name is ignored too, everything here is, which says nothing about this folder.
     let probe = "moult-asks-about-any-name";
     match git(&["check-ignore", "--", &format!("{name}/"), &format!("{probe}/")]) {
-        Some(o) if o.status.code() == Some(1) => Git::NotIgnored,
-        Some(o) if o.status.success() && String::from_utf8_lossy(&o.stdout).contains(probe) => Git::NoRepo,
-        Some(o) if o.status.success() => Git::Ignored,
+        Some(o) if o.code == Some(1) => Git::NotIgnored,
+        Some(o) if o.ok() && o.out.contains(probe) => Git::NoRepo,
+        Some(o) if o.ok() => Git::Ignored,
         _ => Git::Failed,
     }
 }

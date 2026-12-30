@@ -12,6 +12,7 @@ pub mod memory;
 mod projects;
 pub mod repos;
 pub mod rules;
+pub mod run;
 pub mod size;
 mod tree;
 pub mod users;
@@ -92,7 +93,9 @@ pub struct Item {
     pub command: Option<String>,
     /// Unix milliseconds.
     pub last_active: Option<u64>,
-    /// Hard-linked to the pnpm store, so removing it frees far less than `bytes`.
+    /// Files that also have a name somewhere else, so removing this doesn't free them. Not in `bytes`.
+    pub elsewhere: u64,
+    /// Most of it is shared like that, as with the pnpm store. `bytes` is then all of it.
     pub shared: bool,
     /// Folders or files that could not be read, so `bytes` is too low.
     pub unreadable: u64,

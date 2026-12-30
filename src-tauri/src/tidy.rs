@@ -250,6 +250,7 @@ mod tests {
             note: String::new(),
             command: None,
             last_active: days.map(|d| now - d * DAY),
+            elsewhere: 0,
             shared: false,
             unreadable: 0,
         };

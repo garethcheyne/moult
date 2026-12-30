@@ -20,6 +20,9 @@ use crate::{seal, Device, Login, Server};
 const CONNECT: Duration = Duration::from_secs(12);
 const SIGN_IN: Duration = Duration::from_secs(40);
 const COMMAND: Duration = Duration::from_secs(60);
+/// The most a short answer may hold. Real ones are a few KB.
+const ANSWER: usize = 8 << 20;
+pub(crate) const TOO_MUCH: &str = "The server sent far more than expected, so Moult stopped reading.";
 
 /// What a server says it is, for the user to confirm.
 #[derive(Debug, Clone, Serialize)]
@@ -231,11 +234,14 @@ impl Link {
                 if let Part::Out(b) = p {
                     out.extend_from_slice(b);
                 }
-                true
+                out.len() <= ANSWER
             }),
         )
         .await
         .map_err(|_| "The server took too long to answer.")??;
+        if out.len() > ANSWER {
+            return Err(TOO_MUCH.into());
+        }
         Ok(Output {
             code,
             out: String::from_utf8_lossy(&out).into_owned(),

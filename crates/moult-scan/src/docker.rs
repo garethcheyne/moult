@@ -1,15 +1,14 @@
 //! Docker storage, from Docker's own reports. Never starts Docker.
 
-use std::{
-    env, fs,
-    path::PathBuf,
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::{env, fs, path::PathBuf, process::Command, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{quiet, Area, Clean, Event, Item, Safety};
+use crate::{
+    quiet,
+    run::{run, Halt, Stop},
+    Area, Clean, Event, Item, Safety,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -198,6 +197,7 @@ fn item(group: &str, name: &str, bytes: u64, safety: Safety, note: &str) -> Item
         note: note.into(),
         command: None,
         last_active: None,
+        elsewhere: 0,
         shared: false,
         unreadable: 0,
     }
@@ -388,30 +388,10 @@ enum Run {
 
 /// Runs a command, giving up after `secs` so a hung engine can't hang the scan.
 fn output(mut c: Command, secs: u64) -> Run {
-    use std::{io::Read, process::Stdio};
-    let mut child = match c.stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
-        Ok(c) => c,
-        Err(_) => return Run::Missing,
-    };
-    let mut pipe = child.stdout.take().expect("stdout is piped");
-    let reader = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        pipe.read_to_end(&mut b).map(|_| b).unwrap_or_default()
-    });
-    let end = Instant::now() + Duration::from_secs(secs);
-    loop {
-        match child.try_wait() {
-            Ok(Some(s)) if s.success() => {
-                return Run::Ok(String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned())
-            }
-            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(25)),
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Run::Failed;
-            }
-            _ => return Run::Failed,
-        }
+    match run(&mut c, None, Duration::from_secs(secs), Halt::All) {
+        Err(Stop::Start(_)) => Run::Missing,
+        Ok(d) if d.ok() => Run::Ok(d.out),
+        _ => Run::Failed,
     }
 }
 

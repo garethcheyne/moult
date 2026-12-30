@@ -14,7 +14,8 @@ export function CachesPage({ items, scanning, roots, selected, toggleItems, setI
     title: 'Name', sort: (i) => i.name.toLowerCase(),
     cell: (i) => <Named name={i.name} notes={[
       i.note,
-      i.shared && 'shared with the pnpm store, so removing it frees little',
+      i.shared && 'shared with other folders, so removing it frees little',
+      i.elsewhere >= 2 ** 20 && `${size(i.elsewhere)} more is shared with other folders, so it stays`,
       i.unreadable > 0 && `${i.unreadable} folder${i.unreadable > 1 ? 's' : ''} couldn’t be read`,
     ]} />,
   }
@@ -29,7 +30,7 @@ export function CachesPage({ items, scanning, roots, selected, toggleItems, setI
         <h2>Caches and build output, {size(total(items))}</h2>
         <input type="search" aria-label="Search caches" placeholder="Search projects and caches" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
-      {shared > 0 && <p className="note group">{size(shared)} of node_modules is shared with the pnpm store. It’s counted once, under pnpm store.</p>}
+      {shared > 0 && <p className="note group">{size(shared)} in these folders is shared with others, such as the pnpm store. Removing one frees little, so it isn’t added here.</p>}
       {groups(shown).map((g) => {
         const can = g.items.filter(easy)
         const all = can.length > 0 && can.every((i) => selected.has(i.id))

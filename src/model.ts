@@ -19,6 +19,8 @@ export type Item = {
   command: string | null
   lastActive: number | null
   shared: boolean
+  /** Bytes of files that also have a name somewhere else, so they stay. Not in `bytes`. */
+  elsewhere: number
   unreadable: number
 }
 export type Entry = {
@@ -133,7 +135,7 @@ export function ago(ms: number, now = Date.now()): string {
   return `${n} ${unit}${n === 1 ? '' : 's'} ago`
 }
 
-/** Files shared with the pnpm store already count there. */
+/** What removing it gives back. Mostly shared files stay, and those of pnpm count under its store. */
 export const counted = (i: Item) => (i.shared ? 0 : i.bytes)
 /** Can go in bulk. Anything else needs a decision about that one item. */
 export const easy = (i: Item) => (i.safety === 'rebuild' || i.safety === 'download') && !i.shared

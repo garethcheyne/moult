@@ -1,6 +1,11 @@
 //! Folder sizes. Links are never followed, so nothing outside the folder counts.
 
-use std::{fs, path::Path, sync::atomic::Ordering};
+use std::{
+    collections::HashMap,
+    fs,
+    path::Path,
+    sync::{atomic::Ordering, Mutex},
+};
 
 use rayon::prelude::*;
 
@@ -8,7 +13,10 @@ use crate::{millis, Progress};
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Size {
+    /// What removing it would free.
     pub bytes: u64,
+    /// The rest: files that also have a name somewhere else, so they stay.
+    pub elsewhere: u64,
     pub files: u64,
     /// Unix milliseconds of the newest file or folder.
     pub newest: u64,
@@ -23,6 +31,7 @@ impl Size {
     pub fn plus(self, o: Size) -> Size {
         Size {
             bytes: self.bytes + o.bytes,
+            elsewhere: self.elsewhere + o.elsewhere,
             files: self.files + o.files,
             newest: self.newest.max(o.newest),
             arrived: self.arrived.max(o.arrived),
@@ -47,6 +56,7 @@ fn is_online_only(_: &fs::Metadata) -> bool {
 pub fn file(m: &fs::Metadata) -> Size {
     Size {
         bytes: if is_online_only(m) { 0 } else { m.len() },
+        elsewhere: 0,
         files: 1,
         newest: m.modified().map_or(0, millis),
         arrived: arrived(m),
@@ -60,7 +70,28 @@ fn arrived(m: &fs::Metadata) -> u64 {
     at(m.modified()).max(at(m.created()))
 }
 
+/// Asking how many names a file has means opening it, which is slow. Files from this size hold
+/// nearly all the bytes, and are few.
+const ASK: u64 = 16 << 10;
+
+/// Files with several names: how many were found here, how many there are, and the size.
+type Names = Mutex<HashMap<(u32, u64), (u32, u32, u64)>>;
+
+/// A file with several names counts once, and only if every one of them is in this folder.
 pub fn dir(path: &Path, progress: &Progress) -> Size {
+    let names = Names::default();
+    let mut total = walk(path, progress, &names);
+    for (found, all, bytes) in names.into_inner().unwrap().into_values() {
+        if found < all {
+            total.elsewhere += bytes;
+        } else {
+            total.bytes += bytes;
+        }
+    }
+    total
+}
+
+fn walk(path: &Path, progress: &Progress, names: &Names) -> Size {
     if progress.is_cancelled() {
         return Size::default();
     }
@@ -93,31 +124,51 @@ pub fn dir(path: &Path, progress: &Progress) -> Size {
             total.arrived = total.arrived.max(arrived(&m));
             subs.push(e.unwrap().path());
         } else {
-            total = total.plus(file(&m));
+            let mut s = file(&m);
+            if s.bytes >= ASK {
+                if let Some((id, all)) = e.ok().and_then(|e| named(&e.path())).filter(|(_, n)| *n > 1) {
+                    names.lock().unwrap().entry(id).or_insert((0, all, s.bytes)).0 += 1;
+                    s.bytes = 0;
+                }
+            }
+            total = total.plus(s);
         }
     }
     progress.files.fetch_add(total.files, Ordering::Relaxed);
     subs.par_iter()
-        .map(|p| dir(p, progress))
+        .map(|p| walk(p, progress, names))
         .reduce(Size::default, Size::plus)
         .plus(total)
 }
 
-/// How many names a file has. More than one means it is hard-linked.
+/// Which file this is on its disk, and how many names it has.
 #[cfg(windows)]
-fn links(path: &Path) -> Option<u32> {
-    use std::os::windows::io::AsRawHandle;
+fn named(path: &Path) -> Option<((u32, u64), u32)> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
-    let f = fs::File::open(path).ok()?;
+    let f = fs::OpenOptions::new()
+        // Only its properties, which works while a program has it open.
+        .access_mode(0)
+        .share_mode(7)
+        .custom_flags(0x0020_0000) // OPEN_REPARSE_POINT
+        .open(path)
+        .ok()?;
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the handle is open for the whole call and `info` is a valid out pointer.
     let ok = unsafe { GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) };
-    (ok != 0).then_some(info.nNumberOfLinks)
+    let index = u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow);
+    (ok != 0).then_some(((info.dwVolumeSerialNumber, index), info.nNumberOfLinks))
 }
 #[cfg(not(windows))]
-fn links(path: &Path) -> Option<u32> {
+fn named(path: &Path) -> Option<((u32, u64), u32)> {
     use std::os::unix::fs::MetadataExt;
-    fs::metadata(path).ok().map(|m| m.nlink() as u32)
+    let m = fs::metadata(path).ok()?;
+    Some(((m.dev() as u32, m.ino()), m.nlink() as u32))
+}
+
+/// How many names a file has. More than one means it is hard-linked.
+pub fn names(path: &Path) -> Option<u32> {
+    named(path).map(|(_, n)| n)
 }
 
 /// Whether most of a sample of files under `path` are hard-linked elsewhere.
@@ -136,7 +187,7 @@ pub fn mostly_linked(path: &Path) -> bool {
             if t.is_dir() {
                 stack.push(e.path());
             } else if t.is_file() && here < 4 {
-                if let Some(n) = links(&e.path()) {
+                if let Some(n) = names(&e.path()) {
                     here += 1;
                     seen += 1;
                     linked += usize::from(n > 1);
@@ -145,4 +196,26 @@ pub fn mostly_linked(path: &Path) -> bool {
         }
     }
     linked * 2 > seen
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_with_several_names_counts_once_and_only_if_all_are_here() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        fs::create_dir_all(p("here/deep")).unwrap();
+        fs::write(p("here/plain"), vec![1; 50_000]).unwrap();
+        fs::write(p("here/twice"), vec![1; 100_000]).unwrap();
+        fs::hard_link(p("here/twice"), p("here/deep/again")).unwrap();
+        fs::write(p("store"), vec![1; 300_000]).unwrap();
+        fs::hard_link(p("store"), p("here/deep/shared")).unwrap();
+        let s = dir(&p("here"), &Progress::default());
+        assert_eq!((s.bytes, s.elsewhere, s.files), (150_000, 300_000, 4));
+        fs::remove_file(p("store")).unwrap();
+        let s = dir(&p("here"), &Progress::default());
+        assert_eq!((s.bytes, s.elsewhere), (450_000, 0));
+    }
 }

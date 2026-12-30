@@ -333,6 +333,7 @@ fn item(area: Area, group: &str, name: &str, path: Option<&str>, bytes: u64, saf
         note,
         command: None,
         last_active: None,
+        elsewhere: 0,
         shared: false,
         unreadable: 0,
     }

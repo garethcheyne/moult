@@ -2,19 +2,27 @@
 //! User Profiles window uses, so its records go with the folder. Deleting the folder by
 //! hand leaves those behind, and the next sign-in gets a temporary profile.
 
-use std::{env, fs, io, path::Path, ptr::null, thread::sleep, time::Duration};
+use std::{
+    env, fs,
+    path::Path,
+    ptr::null,
+    thread::sleep,
+    time::{Duration, Instant},
+};
 
 use moult_scan::{
     users::{elevated, listed, users, Account, User},
     REMOVING,
 };
 use windows_sys::Win32::{
-    Foundation::GetLastError,
+    Foundation::{GetLastError, ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION},
     NetworkManagement::NetManagement::NetUserDel,
     UI::{Shell::DeleteProfileW, WindowsAndMessaging::SW_SHOWNORMAL},
 };
 
-use crate::{memory::launch, Outcome, Status, Tally};
+use crate::{holders::holders, memory::launch, Outcome, Status, Tally};
+
+const SETTLE: Duration = Duration::from_secs(15);
 
 /// Starts another Moult as administrator, which only does this. `Ok(false)` if that was refused.
 pub fn open_as_admin(flag: &str, window: isize) -> Result<bool, String> {
@@ -100,6 +108,25 @@ fn try_remove(sid: &str, account: bool) -> Result<Option<String>, String> {
     Ok(None)
 }
 
+/// Who to blame, and what to do about it.
+fn in_use_by(folder: &Path) -> String {
+    let Some(held) = holders(folder) else {
+        return "Something has their folder open. Restart the PC and try again.".into();
+    };
+    let what = match held.path.strip_prefix(folder) {
+        Ok(p) if !p.as_os_str().is_empty() => p.display().to_string(),
+        _ => "their folder".into(),
+    };
+    if held.by.is_empty() {
+        return format!("Something has {what} open. Restart the PC and try again.");
+    }
+    let has = if held.by.len() == 1 { "has" } else { "have" };
+    format!(
+        "{} {has} {what} open. Close it, or restart the PC, and try again.",
+        held.by.join(" and ")
+    )
+}
+
 /// Windows refuses to rename a folder while a file in it is open. Without this look, it would
 /// delete half of it before finding out.
 fn unused(folder: &Path) -> Result<(), String> {
@@ -108,11 +135,17 @@ fn unused(folder: &Path) -> Result<(), String> {
     }
     let name = folder.file_name().unwrap_or_default().to_string_lossy();
     let aside = folder.with_file_name(format!("{REMOVING}{}-{name}", std::process::id()));
-    if let Err(e) = fs::rename(folder, &aside) {
-        return Err(match e.kind() {
-            io::ErrorKind::PermissionDenied => "A file of theirs is open. Restart the PC and try again.".into(),
-            _ => format!("Windows wouldn’t open their folder: {e}"),
-        });
+    // Windows can take a while to let go of someone who has just signed out.
+    let end = Instant::now() + SETTLE;
+    while let Err(e) = fs::rename(folder, &aside) {
+        let in_use = [ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION].map(|n| Some(n as i32));
+        if !in_use.contains(&e.raw_os_error()) {
+            return Err(format!("Windows wouldn’t open their folder: {e}"));
+        }
+        if Instant::now() > end {
+            return Err(in_use_by(folder));
+        }
+        sleep(Duration::from_secs(1));
     }
     // A virus scanner can hold it for a moment.
     for _ in 0..50 {

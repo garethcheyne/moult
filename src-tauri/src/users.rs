@@ -16,7 +16,7 @@ use tauri::{ipc::Channel, AppHandle, Manager, State, WebviewUrl, WebviewWindow, 
 use crate::{handle, portable, App};
 
 pub const FLAG: &str = "--users";
-const WINDOW: &str = "users";
+pub const WINDOW: &str = "users";
 
 #[derive(Serialize)]
 pub struct Report {

@@ -27,7 +27,7 @@ use std::{
 
 use moult_scan::{apps, Drive, DriveScan, Event, Item, Progress, Tree};
 use serde::{Deserialize, Serialize};
-use tauri::{ipc::Channel, AppHandle, Manager, State};
+use tauri::{ipc::Channel, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -229,8 +229,17 @@ fn main() {
         })
         .on_window_event(|w, e| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
-                if w.state::<App>().hold.load(Ordering::Relaxed) {
+                let state = w.state::<App>();
+                let why = if !state.hold.load(Ordering::Relaxed) {
+                    None
+                } else if w.label() == users::WINDOW {
+                    Some("A user is being removed, and stopping halfway would leave a mess. Close Moult when it’s finished.")
+                } else {
+                    Some("Docker is stopped while its disk is compacted. Close Moult when it’s finished, so it can start Docker again.")
+                };
+                if why.is_some() || state.clean.lock().unwrap().is_some() {
                     api.prevent_close();
+                    let _ = w.emit_to(w.label(), "closing", why);
                 }
             }
         })
@@ -250,6 +259,7 @@ fn main() {
             cleaning::compact_plan,
             cleaning::compact,
             cleaning::cancel_clean,
+            cleaning::stop_and_close,
             cleaning::can_remove,
             cleaning::why_not,
             cleaning::remove,

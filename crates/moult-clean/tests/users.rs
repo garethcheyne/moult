@@ -48,6 +48,12 @@ fn a_user_who_left_goes_completely() {
     let open = fs::File::open(&file).unwrap();
     let o = remove(&u.sid, true, 4);
     assert_eq!((o.status, o.freed), (Status::Skipped, 0), "{:?}", o.reason);
+    let why = o.reason.unwrap();
+    println!("{why}");
+    assert!(
+        why.contains(r"Documents\a.txt") && !why.starts_with("Something"),
+        "{why}"
+    );
     assert!(file.exists() && listed(&u.sid) && net(&["user", "moult-one"]));
     drop(open);
 

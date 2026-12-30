@@ -101,6 +101,16 @@ pub fn cancel_clean(state: State<App>) {
     }
 }
 
+/// Finishes what has started, skips the rest, and closes the window.
+#[tauri::command(async)]
+pub fn stop_and_close(window: tauri::WebviewWindow, state: State<App>) -> Result<(), String> {
+    cancel_clean(state.clone());
+    while state.clean.lock().unwrap().is_some() {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    window.destroy().map_err(|e| e.to_string())
+}
+
 /// An error says why this can't be deleted.
 #[tauri::command(async)]
 pub fn can_remove(path: PathBuf) -> Result<(), String> {

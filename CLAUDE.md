@@ -100,6 +100,8 @@ shows what is safe to delete and what it costs to get back.
   Leave out folders that can hold more than build output; the list is above `RULES` in `projects.rs`.
 - Never delete a user's folder by hand: Windows' record would stay, and break their next sign-in. Anyone signed
   in, running a service, damaged or outside `C:\Users` is locked, and is looked up again just before removal.
+- No tray icon: closing the window quits. While it cleans, closing asks first (`Closing.tsx`); while Docker is
+  compacted or a user removed, it refuses and says why.
 - Moult's main window never runs as administrator.
 - Every build folder must pass `guard::check` just before deletion, as the user's own rules can name any folder.
 - Committed files, or a common name such as `build` that Git doesn't ignore, always mean

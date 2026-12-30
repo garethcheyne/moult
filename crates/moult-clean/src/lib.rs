@@ -14,6 +14,8 @@ pub mod compact;
 pub mod docker;
 pub mod guard;
 #[cfg(windows)]
+pub mod holders;
+#[cfg(windows)]
 pub mod memory;
 pub mod server;
 #[cfg(windows)]

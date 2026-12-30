@@ -6,6 +6,8 @@ the people using it. Add changes under Unreleased. The release workflow gives th
 
 ## [Unreleased]
 
+## [2026.12.31.1]
+
 A full review of what Moult deletes, and what it says before it does.
 
 ### Safer

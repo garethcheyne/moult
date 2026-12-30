@@ -56,9 +56,9 @@ export function Table<T>({ label, rows, id, columns, check, onMenu, first = Infi
   }
   return (
     <>
-      <table aria-label={label}>
+      <table aria-label={label} className={check && 'ticks'}>
         <colgroup>
-          {check && <col style={{ width: 38 }} />}
+          {check && <col style={{ width: 44 }} />}
           {columns.map((c, i) => <col key={i} className={c.extra ? 'extra' : undefined} style={{ width: c.width }} />)}
         </colgroup>
         <thead>

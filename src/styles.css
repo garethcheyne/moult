@@ -201,7 +201,9 @@ td .act { flex-wrap: nowrap; }
 td button { min-height: 30px; padding: 4px 11px; white-space: nowrap; }
 .path { display: block; color: var(--dim); font: 11.5px/1.5 ui-monospace, Consolas, monospace; }
 .label { display: inline-flex; align-items: center; white-space: nowrap; font-size: 13.5px; }
-.tick { padding: 0; }
+.tick { padding: 0 0 0 5px; }
+/* Ticked rows are coloured, so what is in them stays clear of the edges. */
+.ticks :is(th, td):last-child { padding-right: 12px; }
 .tick label, .tick > span { display: grid; place-items: center; width: 28px; min-height: 32px; color: var(--dim); }
 .tick label { cursor: pointer; }
 .lock { width: 16px; }
